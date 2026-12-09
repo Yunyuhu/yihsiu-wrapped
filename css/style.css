@@ -153,6 +153,57 @@ a { color: inherit; }
 .s-teal { width: 16vmax; height: 16vmax; background: var(--teal); left: -6vmax; bottom: 10vmax; border-radius: 0; transform: rotate(18deg); }
 .s-blue { width: 10vmax; height: 10vmax; background: var(--purple); left: 40vw; top: 8vmax; }
 
+/* 首頁的 3D 研究室 */
+.room, .room-labels, .room-fade { position: absolute; inset: 0; }
+.room { z-index: 1; }
+.room canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.room-labels { z-index: 3; pointer-events: none; overflow: hidden; }
+.room-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 .85rem var(--font-display);
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 2px 2px 0 var(--ink);
+  transition: background-color .15s ease;
+}
+.room-label.hot, .room-label:hover, .room-label:focus-visible { background: var(--yellow); }
+.room-fade { z-index: 5; background: var(--pink); opacity: 0; visibility: hidden; pointer-events: none; }
+.home-hint { display: none; margin: 16px 0 0; font: 500 .8rem var(--font-mono); opacity: .9; }
+.home.has-room { align-items: start; }
+.home.has-room .home-shapes { display: none; }
+.home.has-room .home-inner {
+  z-index: 4;
+  margin: 0;
+  width: fit-content;
+  max-width: min(440px, 100%);
+  pointer-events: none;
+  /* 文字壓在 3D 房間上時，墊一塊同色的底才讀得清楚 */
+  background: rgba(0, 120, 191, .9);
+  border-radius: 12px;
+  padding: 16px 20px 18px;
+}
+.home.has-room .home-lede, .home.has-room .home-note { display: none; }
+.home.has-room .home-inner a, .home.has-room .home-inner button { pointer-events: auto; }
+.home.has-room .home-title { font-size: clamp(2.4rem, 5.6vw, 4.4rem); }
+.home.has-room .home-lede { font-size: 1rem; margin: 16px 0 24px; }
+.home.has-room .home-hint { display: block; }
+@media (max-width: 720px) {
+  .home.has-room { padding-block: calc(env(safe-area-inset-top, 0px) + 20px) 20px; }
+  .home.has-room .home-title { font-size: clamp(2rem, 9vw, 2.8rem); }
+  .home.has-room .home-actions { margin-top: 16px; gap: 10px; }
+  .home.has-room .btn-big { font-size: 1rem; padding: .6em 1.1em; }
+  .room-label { font-size: .75rem; min-height: 28px; padding: 0 10px; }
+}
+
 /* ---------- 回顧簡報 ---------- */
 .story {
   position: fixed;
@@ -449,23 +500,60 @@ a { color: inherit; }
 .story-card .card-inner { translate: calc(var(--px) * -.25px) calc(var(--py) * -.25px); }
 .story-card .float-quotes { translate: calc(var(--px) * .6px) calc(var(--py) * .6px); }
 
-/* 興趣頁 */
-.hobbies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; max-width: 760px; }
-.hobby {
-  display: grid;
-  gap: 8px;
-  justify-items: center;
-  padding: 12px 8px 14px;
-  border: 2px solid var(--ink);
-  border-radius: 16px;
-  background: rgba(251, 250, 246, .55);
-  box-shadow: 4px 4px 0 var(--ink);
-  transition: transform .15s ease, box-shadow .15s ease;
+/* 科技場景背景與大字浮水印 */
+.techbg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+.mark {
+  position: absolute;
+  z-index: 1;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 76px);
+  font: 800 clamp(4.5rem, 20vw, 15rem)/.85 var(--font-num);
+  letter-spacing: -.02em;
+  white-space: nowrap;
+  color: transparent;
+  -webkit-text-stroke: 2px currentColor;
+  opacity: .16;
+  pointer-events: none;
+  translate: calc(var(--px) * .5px) calc(var(--py) * .5px);
 }
-.hobby:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
-.hobby:active { transform: translate(2px, 2px); box-shadow: 2px 2px 0 var(--ink); }
-.hobby svg { width: 100%; height: auto; overflow: visible; }
-.hobby-label { font-weight: 900; font-size: clamp(1rem, 3.4vw, 1.3rem); }
+
+/* 封面：標題＋尾牙合照 */
+.card-inner.cover { align-items: center; }
+.cover-text { display: grid; gap: 16px; min-width: 0; }
+.polaroid.cover-photo { width: min(300px, 70vw); justify-self: start; }
+.card-inner.cover .card-title-xl { font-size: clamp(2.4rem, 9vw, 5.2rem); }
+@media (min-width: 820px) {
+  .card-inner.cover { grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 40px; max-width: 1080px; }
+  .card-inner.cover .card-title-xl { font-size: clamp(2.6rem, 6vw, 5.2rem); }
+  .polaroid.cover-photo { width: 100%; justify-self: end; }
+}
+
+/* KTV 點歌單 */
+.ktv { display: grid; gap: 20px; }
+@media (min-width: 820px) { .ktv { grid-template-columns: minmax(0, 1fr) minmax(0, 380px); align-items: start; } }
+.ktv-quote { font-size: clamp(1.1rem, 2.8vw, 1.5rem); }
+.ktv-screen { background: rgba(0, 0, 0, .35); border: 2px solid var(--pink); border-radius: 12px; padding: 12px; }
+.ktv-head { margin: 0 0 8px; font: 500 .75rem var(--font-mono); color: var(--yellow); }
+.songlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.song { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 8px; transition: background-color .15s ease; }
+.song:hover { background: rgba(255, 255, 255, .08); }
+.song .no { font: 600 .85rem var(--font-num); color: var(--yellow); }
+.song-t { font-weight: 700; font-size: 1.05rem; }
+.song-s { font: 500 .72rem var(--font-mono); border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; padding: 2px 8px; }
+.song.on { background: var(--pink); color: var(--ink); }
+.song.on .no { color: var(--ink); }
+.song.on .song-s { border-color: var(--ink); }
+.eq { display: inline-flex; gap: 2px; align-items: flex-end; height: 16px; }
+.eq i { display: block; width: 3px; height: 16px; background: currentColor; transform: scaleY(.2); transform-origin: 50% 100%; }
+
+/* 興趣頁：riso 印章風的三個小場景 */
+.hobbies { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 3vw, 32px); max-width: 860px; }
+.hobby { margin: 0; display: grid; justify-items: center; gap: 8px; }
+.hobby svg { width: 100%; max-width: 240px; height: auto; overflow: visible; transition: transform .2s ease; }
+.hobby:hover svg { transform: rotate(-3deg) scale(1.03); }
+.hobby figcaption { display: grid; justify-items: center; gap: 4px; }
+.hobby-label { font: 700 clamp(1.2rem, 3.6vw, 1.6rem)/1.2 var(--font-hand); }
+.hobby-verb { font: 500 .75rem var(--font-mono); color: var(--ink-soft); border: 1px solid rgba(28, 26, 34, .25); border-radius: 999px; padding: 2px 10px; }
 
 /* 彩蛋道具 */
 .confetti { position: absolute; z-index: 13; pointer-events: none; border-radius: 2px; }
@@ -712,6 +800,11 @@ a { color: inherit; }
 .pin-net svg { width: 100%; height: auto; margin-top: 4px; }
 .pin-net .pin-more { justify-self: start; background: rgba(255,255,255,.12); color: var(--paper); border-color: rgba(255,255,255,.4); }
 .pin-net:hover .pin-more { background: var(--paper); color: var(--ink); }
+.pin-invite { background: var(--paper); padding: 20px; display: grid; gap: 8px; cursor: default; border: 2px dashed rgba(28, 26, 34, .3); }
+.pin-invite .inv-t { font: 700 1.25rem/1.4 var(--font-hand); }
+.pin-invite .inv-d { font-size: .9rem; color: var(--ink-soft); }
+.pin-invite .inv-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.pin-invite .inv-rule { font: 400 .72rem/1.5 var(--font-mono); color: var(--ink-soft); }
 .board-empty { text-align: center; color: var(--paper); font-weight: 700; padding: 40px 16px; }
 /* 頁尾：版權頁卡片 */
 .board-foot {

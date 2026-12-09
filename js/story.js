@@ -10,7 +10,7 @@ window.Story = (() => {
   const still = /[?&]still\b/.test(location.search);
   const reduced = still || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  const EGGS = ["password", "intuitive", "meeting", "question", "tea", "tissue", "pottery", "cooking", "woodwork", "confetti", "coffee"];
+  const EGGS = ["password", "intuitive", "meeting", "question", "tea", "tissue", "ktv", "pottery", "cooking", "woodwork", "confetti", "coffee"];
   const EGG_KEY = "yixiu-eggs";
 
   let D = null;
@@ -58,15 +58,8 @@ window.Story = (() => {
     });
   }
 
-  function blobs(card, list) {
-    for (const [color, size, x, y, shape] of list) {
-      const b = h("span", { class: "blob", "aria-hidden": "true" });
-      b.style.cssText = `background:${color};width:${size}vmax;height:${size}vmax;left:${x}%;top:${y}%;` +
-        (shape === "sq" ? "border-radius:0;" : "");
-      card.append(b);
-    }
-    return [...card.querySelectorAll(".blob")];
-  }
+  /* 以前的圓形色塊已改成科技場景背景（techbg.js），保留這個函式讓各頁的呼叫不用改 */
+  function blobs() { return []; }
 
   /* 可以點的東西：點了不會換頁 */
   function tappable(el, fn, label) {
@@ -154,25 +147,32 @@ window.Story = (() => {
     const E = D.copy.eggs || {};
     const list = [];
 
-    // 封面
-    list.push({ id: "cover", bg: C.pink, fg: C.ink, build(card, inner) {
+    // 封面：左邊標題，右邊是全家福（尾牙合照，維持原比例）
+    list.push({ id: "cover", bg: C.pink, fg: C.ink, tech: "constellation", build(card, inner) {
       const bs = blobs(card, [[C.yellow, 40, 55, -15], [C.blue, 22, -8, 65], [C.teal, 14, 70, 70, "sq"]]);
       const title = h("h2", { class: "card-title card-title-xl" }, "宜秀老師的", h("br"), "政大十年");
       const kicker = h("p", { class: "card-kicker" }, "DCT ／ 2017 — 2026");
       const lede = h("p", { class: "card-text" }, `${S.people} 位學生、${S.photos} 張照片、${F.course_records} 次開課，一起倒帶。`);
       const tip = h("p", { class: "card-small" }, `點一下畫面（或按 → 鍵）換下一頁，← 回上一頁。裡面藏了 ${EGGS.length} 顆彩蛋：有的要點，有的要在鍵盤上打字。`);
-      inner.append(kicker, title, lede, tip);
-      hide(lede, tip);
+      const ph = D.photos.find((x) => x.stem === D.copy.cover_photo);
+      const fig = ph ? h("figure", { class: "polaroid cover-photo" }, h("img", { alt: ph.caption, width: ph.w, height: ph.h }), h("figcaption", {}, ph.caption)) : null;
+      if (fig) Yixiu.setImage(fig.querySelector("img"), ph);
+      inner.classList.add("cover");
+      inner.append(h("div", { class: "cover-text" }, kicker, title, lede, tip), fig);
+      hide(lede, tip, fig);
       return [
         () => tl().from(bs, { scale: 0, duration: .9, stagger: .12, ease: "back.out(1.6)" })
           .fromTo([kicker, title], { autoAlpha: 0, y: 40 }, { autoAlpha: 1, y: 0, duration: .7, stagger: .15 }, .2),
-        () => reveal([lede, tip], { stagger: .3 }),
+        () => {
+          const t = tl().add(reveal([lede, tip], { stagger: .3 }));
+          if (fig) t.fromTo(fig, { autoAlpha: 0, rotate: 14, scale: .7, y: 40 }, { autoAlpha: 1, rotate: 3, scale: 1, y: 0, duration: .8, ease: "back.out(1.5)" }, .1);
+          return t;
+        },
       ];
     }});
 
     // 2017
-    list.push({ bg: C.blue, fg: C.paper, build(card, inner) {
-      const [b] = blobs(card, [[C.pink, 30, 60, 55]]);
+    list.push({ bg: C.blue, fg: C.paper, tech: "circuit", mark: "IoT", build(card, inner) {
       const big = h("div", { class: "big-num" }, "2017");
       const kicker = h("p", { class: "card-kicker" }, F.join);
       const text = h("p", { class: "card-text" }, `${F.industry}之後，您回到母校政大。`);
@@ -180,15 +180,14 @@ window.Story = (() => {
       inner.append(kicker, big, text, sticker);
       hide(text, sticker);
       return [
-        () => tl().fromTo([kicker, big], { autoAlpha: 0, y: 60 }, { autoAlpha: 1, y: 0, duration: .7, stagger: .15 })
-          .from(b, { x: 200, duration: 1, ease: "power2.out" }, 0),
+        () => tl().fromTo([kicker, big], { autoAlpha: 0, y: 60 }, { autoAlpha: 1, y: 0, duration: .7, stagger: .15 }),
         () => reveal(text),
         () => tl().fromTo(sticker, { autoAlpha: 0, scale: 2.4, rotate: -20 }, { autoAlpha: 1, scale: 1, rotate: -4, duration: .5, ease: "back.out(2.5)" }),
       ];
     }});
 
     // 107 次課（彩蛋：連點三下數字）
-    list.push({ bg: C.yellow, fg: C.ink, build(card, inner) {
+    list.push({ bg: C.yellow, fg: C.ink, tech: "browser", mark: "WEB", build(card, inner) {
       blobs(card, [[C.orange, 26, -10, -10], [C.teal, 18, 75, 72]]);
       const n = h("span", {}, "0");
       const num = h("div", { class: "big-num" }, n, h("small", {}, "次課"));
@@ -213,7 +212,7 @@ window.Story = (() => {
     }});
 
     // 最常開的課（彩蛋：點「人機互動設計」）
-    list.push({ bg: C.teal, fg: C.paper, build(card, inner) {
+    list.push({ bg: C.teal, fg: C.paper, tech: "cursor", mark: "HCI", build(card, inner) {
       const max = Math.max(...F.top_courses.map((c) => c[1]));
       const rows = F.top_courses.map(([name, n], i) => h("li", {},
         h("span", { class: "n" }, i + 1), h("span", {}, name), h("span", { class: "v" }, `${n} 次`),
@@ -236,7 +235,7 @@ window.Story = (() => {
     }});
 
     // 321（彩蛋：點「1」）
-    list.push({ id: "321", bg: C.orange, fg: C.ink, build(card, inner) {
+    list.push({ id: "321", bg: C.orange, fg: C.ink, tech: "scan", mark: "80 頁", build(card, inner) {
       blobs(card, [[C.pink, 24, 70, -8], [C.yellow, 30, -12, 70]]);
       const rows = [["3", "個重點"], ["2", "個心得"], ["1", "個問題"]].map(([n, t]) => h("div", {}, h("b", {}, n), t));
       const box = h("div", { class: "three21" }, rows);
@@ -257,7 +256,7 @@ window.Story = (() => {
 
     // 被 321 洗禮的人
     const q321 = D.copy.quotes_321.filter((q) => msgOf(q.name));
-    if (q321.length) list.push({ bg: C.purple, fg: C.paper, gap: .6, build(card, inner) {
+    if (q321.length) list.push({ bg: C.purple, fg: C.paper, gap: .6, tech: "browser", mark: "321", build(card, inner) {
       const quotes = q321.map((q) => h("blockquote", { class: "quote" }, `「${q.text}」`, h("cite", {}, cite(q.name))));
       inner.append(h("p", { class: "card-kicker" }, "被 321 洗禮過的人說"), h("div", { class: "mini-quotes" }, quotes));
       hide(quotes);
@@ -265,7 +264,7 @@ window.Story = (() => {
     }});
 
     // 指導論文
-    if (S.theses_total) list.push({ bg: C.blue, fg: C.paper, build(card, inner) {
+    if (S.theses_total) list.push({ bg: C.blue, fg: C.paper, tech: "constellation", mark: "AI", build(card, inner) {
       const n = h("span", {}, "0");
       const num = h("div", { class: "big-num" }, n, h("small", {}, "篇以上"));
       const max = Math.max(...S.theses_by_year.map((y) => y.n));
@@ -283,7 +282,7 @@ window.Story = (() => {
     }});
 
     // 研究曲風（點議題看一篇論文）
-    if (D.topics && D.topics.length) list.push({ bg: C.ink, fg: C.paper, build(card, inner) {
+    if (D.topics && D.topics.length) list.push({ id: "topics", bg: C.ink, fg: C.paper, tech: "grid3d", mark: "VR", build(card, inner) {
       const top = D.topics.slice(0, 9);
       const max = top[0].n;
       const chips = top.map((t, i) => {
@@ -310,7 +309,7 @@ window.Story = (() => {
 
     // 常出沒的地點（倒數揭曉；彩蛋：點 813）
     const places = D.copy.places.filter((p) => msgOf(p.name));
-    if (places.length) list.push({ id: "places", bg: C.teal, fg: C.paper, gap: .45, build(card, inner) {
+    if (places.length) list.push({ id: "places", bg: C.teal, fg: C.paper, gap: .45, tech: "viewfinder", mark: "AR", build(card, inner) {
       const rows = places.map((p, i) => h("li", { style: "grid-template-columns:2.2em 1fr" },
         h("span", { class: "n" }, i + 1),
         h("span", {}, h("span", { class: "place" }, p.place),
@@ -342,7 +341,7 @@ window.Story = (() => {
 
     // 稱號（點稱號看原句）
     const nicks = D.copy.nicknames.filter((n) => msgOf(n.name));
-    if (nicks.length) list.push({ bg: C.pink, fg: C.ink, build(card, inner) {
+    if (nicks.length) list.push({ bg: C.pink, fg: C.ink, tech: "constellation", build(card, inner) {
       const chips = nicks.map((n) => tappable(h("span", { class: "tag-chip" }, n.word, h("small", {}, n.name)),
         () => toast(`「${n.word}」`, `${sentenceOf(n.name, n.text)}　— ${n.name}`), `${n.word}，${n.name}`));
       const title = h("h2", { class: "card-title" }, `${nicks.length} 個稱號，同一個人`);
@@ -359,7 +358,7 @@ window.Story = (() => {
 
     // 年度金句：一下一句
     const gq = D.copy.golden_quotes.filter((q) => msgOf(q.name));
-    if (gq.length) list.push({ bg: C.paper, fg: C.ink, gap: 1.9, build(card, inner) {
+    if (gq.length) list.push({ bg: C.paper, fg: C.ink, gap: 1.9, tech: "scan", mark: "「」", build(card, inner) {
       blobs(card, [[C.yellow, 34, 62, 58], [C.blue, 12, 8, 8]]);
       const quotes = gq.map((q) => h("blockquote", { class: "quote quote-big" }, `「${q.text}」`,
         h("cite", {}, `${q.name} 記得的一句話。${q.note || ""}`)));
@@ -375,7 +374,7 @@ window.Story = (() => {
 
     // 隱藏成就（點卡片翻面；衛生紙那張是彩蛋）
     const ach = D.copy.achievements.filter((a) => msgOf(a.name));
-    if (ach.length) list.push({ bg: C.orange, fg: C.ink, build(card, inner) {
+    if (ach.length) list.push({ bg: C.orange, fg: C.ink, tech: "pixels", mark: "8-BIT", build(card, inner) {
       const badges = ach.map((a) => {
         const b = h("div", { class: "badge" },
           h("div", { class: "badge-face" }, h("b", {}, a.title), h("span", {}, `— ${a.name}`)),
@@ -404,7 +403,7 @@ window.Story = (() => {
     }});
 
     // 得獎與紀錄
-    list.push({ bg: C.purple, fg: C.paper, build(card, inner) {
+    list.push({ bg: C.purple, fg: C.paper, tech: "circuit", mark: "4×", build(card, inner) {
       const nums = [];
       const cells = F.honors.map(([n, label, note]) => {
         const b = h("b", {}, "0");
@@ -426,7 +425,7 @@ window.Story = (() => {
 
     // 照片牆（照片維持原比例，可以左右滑）
     const shots = D.photos.filter((p) => p.year).slice().sort((a, b) => (a.date || "").localeCompare(b.date || ""));
-    if (shots.length) list.push({ bg: C.ink, fg: C.paper, build(card, inner) {
+    if (shots.length) list.push({ bg: C.ink, fg: C.paper, tech: "viewfinder", build(card, inner) {
       const film = h("div", { class: "film" });
       for (const p of shots) {
         const img = h("img", { alt: p.caption, width: p.w, height: p.h, style: `aspect-ratio:${p.w} / ${p.h}` });
@@ -459,7 +458,7 @@ window.Story = (() => {
     }});
 
     // 留言字數
-    list.push({ bg: C.blue, fg: C.paper, build(card, inner) {
+    list.push({ bg: C.blue, fg: C.paper, tech: "scan", mark: "9,446", build(card, inner) {
       const floats = h("div", { class: "float-quotes", "aria-hidden": "true" });
       const picks = D.messages.filter((m) => m.quote).slice().sort(() => Math.random() - .5).slice(0, 10);
       for (const m of picks) floats.append(h("p", {}, m.quote));
@@ -483,67 +482,93 @@ window.Story = (() => {
       ];
     }});
 
-    // 世界各地
-    const world = D.copy.world.filter((w) => msgOf(w.name));
-    if (world.length) list.push({ bg: C.yellow, fg: C.ink, build(card, inner) {
-      const places = [...new Set(world.map((w) => w.place))];
-      const quotes = world.slice(0, 4).map((w) => h("blockquote", { class: "quote" }, `「${w.text}」`, h("cite", {}, `${w.name}・${w.place}`)));
-      const title = h("h2", { class: "card-title" }, places.join("、"));
-      inner.append(h("p", { class: "card-kicker" }, "您的學生現在散在"), title, h("div", { class: "mini-quotes" }, quotes));
-      hide(quotes);
+    // KTV：老師口袋裡沒拿出來的歌單（彩蛋：七首全部點播）
+    const K = D.copy.ktv;
+    if (K) list.push({ id: "ktv", bg: "#2a1f45", fg: C.paper, tech: "audio", mark: "KTV", gap: .35, build(card, inner) {
+      const quote = h("blockquote", { class: "quote ktv-quote" }, `「${K.message}」`, h("cite", {}, `— ${K.from}`));
+      const played = new Set();
+      const rows = K.songs.map((name, i) => {
+        const eq = h("span", { class: "eq", "aria-hidden": "true" }, h("i"), h("i"), h("i"));
+        const state = h("span", { class: "song-s" }, "點播");
+        const row = h("li", { class: "song" }, h("span", { class: "no" }, String(i + 1).padStart(2, "0")), h("span", { class: "song-t" }, name), eq, state);
+        tappable(row, () => {
+          if (!played.has(i)) { played.add(i); row.classList.add("on"); state.textContent = "已點"; }
+          gsap.fromTo(eq.children, { scaleY: .2 }, { scaleY: () => gsap.utils.random(.45, 1), duration: .16, repeat: 9, yoyo: true, stagger: .05, transformOrigin: "50% 100%" });
+          if (played.size === K.songs.length) egg("ktv", "老師的整張歌單", K.fact);
+          else toast(`點播〈${name}〉`, `已點 ${played.size}／${K.songs.length} 首`);
+        }, `點播〈${name}〉`);
+        return row;
+      });
+      const title = h("h2", { class: "card-title" }, "那天 KTV，老師口袋裡的歌單");
+      const note = h("p", { class: "card-small" }, "幫老師點歌：點歌名，七首都點完有驚喜");
+      inner.append(h("p", { class: "card-kicker" }, "沒拿出來的那張紙"), title,
+        h("div", { class: "ktv" }, quote, h("div", { class: "ktv-screen" }, h("p", { class: "ktv-head" }, "老師的點歌單"), h("ol", { class: "songlist" }, rows))), note);
+      hide(quote, rows, note);
       return [
         () => reveal(title),
-        () => reveal(quotes, { stagger: .3 }),
+        () => reveal(quote),
+        () => tl().fromTo(rows, { autoAlpha: 0, x: -24 }, { autoAlpha: 1, x: 0, duration: .35, stagger: .07 })
+          .fromTo(note, { autoAlpha: 0 }, { autoAlpha: 1, duration: .3 }),
       ];
     }});
 
-    // 下班後的您：三個可以點的小場景（拉胚、做菜、木工），每個都是彩蛋
-    list.push({ id: "hobby", bg: C.green, fg: C.ink, build(card, inner) {
+    // 下課之後的您：三個 riso 印章風的小場景（拉胚、做菜、木工），點了會動，每個都是彩蛋
+    list.push({ id: "hobby", bg: C.paper, fg: C.ink, tech: "circuit", mark: "MAKER", build(card, inner) {
       const svgNS = "http://www.w3.org/2000/svg";
-      const svg = (markup) => { const el = document.createElementNS(svgNS, "svg"); el.setAttribute("viewBox", "0 0 200 160"); el.setAttribute("aria-hidden", "true"); el.innerHTML = markup; return el; };
+      const art = (markup) => { const el = document.createElementNS(svgNS, "svg"); el.setAttribute("viewBox", "0 0 240 240"); el.setAttribute("aria-hidden", "true"); el.innerHTML = markup; return el; };
+      const ring = (color) => `<circle cx="126" cy="126" r="100" fill="${color}"/><circle cx="114" cy="114" r="100" fill="none" stroke="#1c1a22" stroke-width="3"/>`;
       const wood = D.photos.find((x) => x.stem === E.woodwork_photo);
       const stations = [
-        { id: "pottery", label: "拉胚", art: svg(`
-            <ellipse cx="100" cy="136" rx="74" ry="14" fill="#1c1a22"/>
-            <ellipse class="wheel" cx="100" cy="122" rx="64" ry="13" fill="#00838a" stroke="#1c1a22" stroke-width="3" stroke-dasharray="12 9"/>
-            <g class="clay"><path d="M70 122 C64 96 80 82 86 64 L114 64 C120 82 136 96 130 122 Z" fill="#ff6c2f" stroke="#1c1a22" stroke-width="3"/>
-            <ellipse cx="100" cy="64" rx="14" ry="4" fill="#b84a1c" stroke="#1c1a22" stroke-width="2"/></g>`),
-          play(el) {
+        { label: "拉胚", verb: "轉一下", art: art(`${ring("#ff48b0")}
+            <path class="spin" d="M44 158 q-12 -44 22 -76" stroke="#1c1a22" stroke-width="3" fill="none" stroke-linecap="round" opacity="0"/>
+            <path class="spin" d="M196 158 q12 -44 -22 -76" stroke="#1c1a22" stroke-width="3" fill="none" stroke-linecap="round" opacity="0"/>
+            <ellipse cx="120" cy="186" rx="74" ry="16" fill="#1c1a22"/>
+            <ellipse class="wheel" cx="120" cy="176" rx="70" ry="15" fill="#fbfaf6" stroke="#1c1a22" stroke-width="3" stroke-dasharray="14 10"/>
+            <g class="clay"><path d="M88 176 C78 146 96 132 102 110 C104 102 100 96 100 90 L140 90 C140 96 136 102 138 110 C144 132 162 146 152 176 Z" fill="#ff6c2f" stroke="#1c1a22" stroke-width="3"/>
+            <ellipse cx="120" cy="90" rx="20" ry="5" fill="#b84a1c" stroke="#1c1a22" stroke-width="2.5"/>
+            <path d="M100 128 q20 8 40 0 M96 150 q24 8 48 0" stroke="#1c1a22" stroke-width="2" fill="none" opacity=".35"/></g>`),
+          play(svg) {
             const t = tl();
-            t.to(el.querySelector(".wheel"), { strokeDashoffset: -210, duration: 2, ease: "none" }, 0)
-              .fromTo(el.querySelector(".clay"), { scaleY: .35, scaleX: 1.25, transformOrigin: "50% 100%" }, { scaleY: 1, scaleX: 1, duration: 1.8, ease: "power2.out" }, 0);
+            t.to(svg.querySelector(".wheel"), { strokeDashoffset: -240, duration: 2, ease: "none" }, 0)
+              .fromTo(svg.querySelector(".clay"), { scaleY: .35, scaleX: 1.3, transformOrigin: "50% 100%" }, { scaleY: 1, scaleX: 1, duration: 1.8, ease: "power2.out" }, 0)
+              .fromTo(svg.querySelectorAll(".spin"), { opacity: 0 }, { opacity: 1, duration: .2, yoyo: true, repeat: 5 }, 0);
             egg("pottery", "拉胚", "轉盤轉起來，土就慢慢長高。");
             return t;
           } },
-        { id: "cooking", label: "做菜", art: svg(`
-            <g class="food"><g class="f1"><circle cx="70" cy="106" r="13" fill="#fff" stroke="#1c1a22" stroke-width="2"/><circle cx="70" cy="106" r="5" fill="#ffe800"/></g>
-            <path class="f2" d="M92 110 q12 -20 26 0" stroke="#ff48b0" stroke-width="9" fill="none" stroke-linecap="round"/>
-            <ellipse class="f3" cx="128" cy="104" rx="10" ry="5" fill="#00838a" stroke="#1c1a22" stroke-width="2"/></g>
-            <g class="pan"><ellipse cx="96" cy="118" rx="66" ry="18" fill="#1c1a22"/><rect x="158" y="112" width="40" height="10" rx="5" fill="#1c1a22"/></g>`),
-          play(el) {
+        { label: "做菜", verb: "翻一下", art: art(`${ring("#ffe800")}
+            <g class="flames"><path d="M86 214 q-12 -20 0 -34 q12 14 0 34z" fill="#ff6c2f"/><path d="M116 216 q-14 -24 0 -40 q14 16 0 40z" fill="#ff48b0"/><path d="M146 214 q-12 -20 0 -34 q12 14 0 34z" fill="#ff6c2f"/></g>
+            <g class="steam" opacity="0" stroke="#1c1a22" stroke-width="2.5" fill="none" stroke-linecap="round"><path d="M96 104 q-8 -12 0 -24 q8 -12 0 -24"/><path d="M124 100 q-8 -12 0 -24 q8 -12 0 -24"/></g>
+            <g class="food"><g class="f1"><ellipse cx="94" cy="156" rx="17" ry="10" fill="#fff" stroke="#1c1a22" stroke-width="2"/><circle cx="96" cy="154" r="5.5" fill="#ff6c2f"/></g>
+            <path class="f2" d="M118 158 q12 -24 30 -2" stroke="#ff48b0" stroke-width="10" fill="none" stroke-linecap="round"/>
+            <g class="f3"><ellipse cx="150" cy="150" rx="13" ry="6" fill="#00a95c" stroke="#1c1a22" stroke-width="2" transform="rotate(-20 150 150)"/></g></g>
+            <g class="pan"><ellipse cx="118" cy="170" rx="74" ry="20" fill="#1c1a22"/><ellipse cx="118" cy="164" rx="62" ry="13" fill="#3a3640"/><rect x="186" y="160" width="48" height="11" rx="5.5" fill="#1c1a22"/></g>`),
+          play(svg) {
             const t = tl();
-            t.fromTo(el.querySelector(".pan"), { rotate: -10, transformOrigin: "80% 60%" }, { rotate: 0, duration: .3, ease: "power2.out" }, 0);
-            el.querySelectorAll(".f1, .f2, .f3").forEach((f, i) => {
-              t.fromTo(f, { y: 0, rotate: 0, transformOrigin: "50% 50%" }, { y: -78, rotate: 360, duration: .45, ease: "power2.out" }, .05 + i * .08)
+            t.fromTo(svg.querySelectorAll(".flames path"), { scaleY: .6, transformOrigin: "50% 100%" }, { scaleY: 1.25, duration: .15, yoyo: true, repeat: 5, stagger: .05 }, 0)
+              .fromTo(svg.querySelector(".pan"), { rotate: -10, transformOrigin: "80% 60%" }, { rotate: 0, duration: .35, ease: "power2.out" }, 0);
+            svg.querySelectorAll(".f1, .f2, .f3").forEach((f, i) => {
+              t.fromTo(f, { y: 0, rotate: 0, transformOrigin: "50% 50%" }, { y: -86, rotate: 360, duration: .45, ease: "power2.out" }, .05 + i * .08)
                 .to(f, { y: 0, duration: .4, ease: "bounce.out" }, .5 + i * .08);
             });
+            t.fromTo(svg.querySelector(".steam"), { opacity: 0, y: 10 }, { opacity: 1, y: -6, duration: .6 }, .9).to(svg.querySelector(".steam"), { opacity: 0, duration: .5 }, 1.8);
             egg("cooking", "做菜", "翻鍋成功，今天加菜。");
             return t;
           } },
-        { id: "woodwork", label: "木工", art: svg(`
-            <rect x="30" y="120" width="10" height="32" fill="#1c1a22"/><rect x="160" y="120" width="10" height="32" fill="#1c1a22"/>
-            <rect x="18" y="104" width="164" height="18" fill="#d39b5b" stroke="#1c1a22" stroke-width="3"/>
-            <path d="M40 113 h40 M100 111 h50" stroke="#a86c33" stroke-width="2"/>
-            <g class="saw"><polygon points="86,58 156,92 146,104 76,72" fill="#e7e3da" stroke="#1c1a22" stroke-width="3"/>
-            <rect x="60" y="48" width="28" height="22" rx="6" fill="#ff48b0" stroke="#1c1a22" stroke-width="3"/></g>`),
-          play(el, btn) {
+        { label: "木工", verb: "鋸一下", art: art(`${ring("#0078bf")}
+            <rect x="52" y="160" width="12" height="44" fill="#1c1a22"/><rect x="174" y="160" width="12" height="44" fill="#1c1a22"/>
+            <rect x="34" y="138" width="170" height="24" rx="2" fill="#d39b5b" stroke="#1c1a22" stroke-width="3"/>
+            <path d="M48 150 h44 M110 146 h40 M160 154 h30" stroke="#a86c33" stroke-width="2.5" stroke-linecap="round"/>
+            <rect x="136" y="128" width="40" height="8" rx="4" fill="#ffe800" stroke="#1c1a22" stroke-width="2" transform="rotate(-8 156 132)"/>
+            <g class="saw"><polygon points="98,80 172,118 162,132 88,94" fill="#e7e3da" stroke="#1c1a22" stroke-width="3"/>
+            <path d="M92 96 l6 4 l4 -2 l6 4 l4 -2 l6 4 l4 -2 l6 4 l4 -2 l6 4 l4 -2 l6 4" stroke="#1c1a22" stroke-width="1.5" fill="none"/>
+            <rect x="68" y="68" width="32" height="26" rx="7" fill="#ff48b0" stroke="#1c1a22" stroke-width="3"/></g>`),
+          play(svg, el) {
             const t = tl();
-            t.fromTo(el.querySelector(".saw"), { x: -10 }, { x: 14, duration: .18, repeat: 7, yoyo: true, ease: "sine.inOut" });
-            const r = btn.getBoundingClientRect();
+            t.fromTo(svg.querySelector(".saw"), { x: -12 }, { x: 16, duration: .17, repeat: 7, yoyo: true, ease: "sine.inOut" });
+            const r = el.getBoundingClientRect();
             const cr = card.getBoundingClientRect();
-            t.call(() => burst(card, { x: (r.left + r.width * .7 - cr.left) / cr.width, y: (r.top + r.height * .6 - cr.top) / cr.height, n: 24, colors: ["#d39b5b", "#ffe800", "#a86c33"], up: true, size: [4, 8] }), null, .2);
+            burst(card, { x: (r.left + r.width * .6 - cr.left) / cr.width, y: (r.top + r.height * .55 - cr.top) / cr.height, n: 26, colors: ["#d39b5b", "#ffe800", "#a86c33"], up: true, size: [4, 9] });
             if (wood && !card.querySelector(".polaroid-pop")) {
-              // 照片晚一點跳出來（不綁在動畫時間軸上，背景分頁也一定會出現）
               setTimeout(() => {
                 if (!card.isConnected || card.querySelector(".polaroid-pop")) return;
                 const fig = h("figure", { class: "polaroid polaroid-pop" }, h("img", { alt: wood.caption, width: wood.w, height: wood.h }), h("figcaption", {}, wood.caption));
@@ -557,24 +582,24 @@ window.Story = (() => {
             return t;
           } },
       ];
-      const btns = stations.map((st) => {
-        const b = h("div", { class: "hobby" }, st.art, h("span", { class: "hobby-label" }, st.label));
-        tappable(b, () => st.play(st.art, b), `${st.label}，點了會動`);
-        return b;
+      const els = stations.map((st) => {
+        const el = h("figure", { class: "hobby" }, st.art, h("figcaption", {}, h("span", { class: "hobby-label" }, st.label), h("span", { class: "hobby-verb" }, st.verb)));
+        tappable(el, () => st.play(st.art, el), `${st.label}，點了會動`);
+        return el;
       });
       const title = h("h2", { class: "card-title" }, "下課之後的您");
-      const note = h("p", { class: "card-small" }, "三樣東西都可以點點看");
-      inner.append(h("p", { class: "card-kicker" }, "研究室外的另一份課表"), title, h("div", { class: "hobbies" }, btns), note);
-      hide(btns, note);
+      const note = h("p", { class: "card-small" }, "三個都點點看");
+      inner.append(h("p", { class: "card-kicker" }, "研究室外的另一份課表"), title, h("div", { class: "hobbies" }, els), note);
+      hide(els, note);
       return [
         () => reveal(title),
-        () => tl().fromTo(btns, { autoAlpha: 0, y: 40 }, { autoAlpha: 1, y: 0, duration: .5, stagger: .15, ease: "back.out(1.6)" })
+        () => tl().fromTo(els, { autoAlpha: 0, y: 40, rotate: () => gsap.utils.random(-8, 8) }, { autoAlpha: 1, y: 0, rotate: 0, duration: .55, stagger: .15, ease: "back.out(1.6)" })
           .fromTo(note, { autoAlpha: 0 }, { autoAlpha: 1, duration: .3 }),
       ];
     }});
 
     // 下一站（彩蛋：點「退休快樂！」、找到角落的咖啡杯）
-    list.push({ bg: C.pink, fg: C.ink, last: true, build(card, inner) {
+    list.push({ bg: C.pink, fg: C.ink, last: true, tech: "constellation", build(card, inner) {
       blobs(card, [[C.yellow, 36, 58, 52], [C.blue, 18, -6, -6], [C.teal, 12, 80, 8, "sq"]]);
       const items = D.copy.next_stop.items.map((it) => h("span", { class: "tag-chip" }, it));
       const q = D.copy.next_stop.quotes.find((x) => msgOf(x.name));
@@ -684,6 +709,8 @@ window.Story = (() => {
     const def = slides[i];
     const inner = h("div", { class: "card-inner" });
     const card = h("article", { class: "story-card", style: `--card-bg:${def.bg};--card-fg:${def.fg}`, "aria-live": "polite" }, inner);
+    if (def.mark) card.prepend(h("span", { class: "mark", "aria-hidden": "true" }, def.mark));
+    if (window.TechBG && def.tech) TechBG.mount(card, def.tech, { fg: def.fg, bg: def.bg, still: reduced });
     stage.append(card);
     steps = def.build(card, inner) || [];
     fit(card, inner);
@@ -695,7 +722,10 @@ window.Story = (() => {
       if (t) master.add(t, k === 0 ? 0 : `>${def.gap ?? .2}`);
     });
 
-    const cleanup = () => { if (old) old.remove(); if (oldMaster) oldMaster.kill(); };
+    const cleanup = () => {
+      if (old) { if (window.TechBG) TechBG.unmount(old); old.remove(); }
+      if (oldMaster) oldMaster.kill();
+    };
     if (old && !reduced) {
       busy = true;
       const W = innerWidth;
@@ -790,6 +820,7 @@ window.Story = (() => {
   function stop() {
     running = false;
     if (master) master.kill();
+    if (window.TechBG) TechBG.unmountAll();
     $("story-stage").replaceChildren();
     $("story-toast").hidden = true;
   }

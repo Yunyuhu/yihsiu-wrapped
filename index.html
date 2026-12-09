@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=IBM+Plex+Mono:wght@400;500&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="css/style.css?v=65bd24b98b">
+<link rel="stylesheet" href="css/style.css?v=0559c9dd13">
 </head>
 <body>
 
@@ -29,6 +29,9 @@
 
 <!-- 首頁 -->
 <section id="home" class="home" hidden>
+  <div class="room" id="room"></div>
+  <div class="room-labels" id="room-labels"></div>
+  <div class="room-fade" id="room-fade" aria-hidden="true"></div>
   <div class="home-inner">
     <p class="home-kicker">數位內容碩士學程 · 2017 → 2026</p>
     <h1 class="home-title"><span>宜秀老師的</span><span>政大十年</span></h1>
@@ -38,6 +41,7 @@
       <a class="btn btn-big btn-paper" href="#board">逛佈告欄</a>
     </div>
     <p class="home-note">回顧像簡報一樣，點一下畫面（或按 → 鍵）就出現下一段，裡面藏了一些彩蛋。有音樂，建議打開聲音。</p>
+    <p class="home-hint">這是 813 研究室：拖曳可以轉視角，點房間裡的東西看看</p>
   </div>
   <div class="home-shapes" aria-hidden="true">
     <span class="shape s-pink"></span><span class="shape s-blue"></span><span class="shape s-yellow"></span>
@@ -99,9 +103,13 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
-<script src="js/loader.js?v=65bd24b98b"></script>
-<script src="js/story.js?v=65bd24b98b"></script>
-<script src="js/board.js?v=65bd24b98b"></script>
-<script src="js/app.js?v=65bd24b98b"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="js/loader.js?v=0559c9dd13"></script>
+<script src="js/techbg.js?v=0559c9dd13"></script>
+<script src="js/story.js?v=0559c9dd13"></script>
+<script src="js/board.js?v=0559c9dd13"></script>
+<script src="js/room.js?v=0559c9dd13"></script>
+<script src="js/app.js?v=0559c9dd13"></script>
 </body>
 </html>

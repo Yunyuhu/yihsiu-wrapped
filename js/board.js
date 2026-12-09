@@ -52,6 +52,7 @@ window.Board = (() => {
     list.forEach((it, i) => { it.order = seeded(i + 7); });
     list.sort((a, b) => a.order - b.order);
     if (D.topics && D.topics.length) list.splice(2, 0, { type: "network", key: "net", year: null, tags: [], data: null });
+    if (D.links && (D.links.form || D.links.photos)) list.unshift({ type: "invite", key: "invite", year: null, tags: [], data: D.links });
     return list;
   }
 
@@ -94,6 +95,17 @@ window.Board = (() => {
       return h("button", { ...base, class: "pin pin-stat" },
         h("b", {}, d.value), h("span", {}, d.label));
     }
+    if (it.type === "invite") {
+      const acts = [
+        d.form ? h("a", { class: "btn btn-pink btn-small", href: d.form, target: "_blank", rel: "noopener" }, "寫一則留言") : null,
+        d.photos ? h("a", { class: "btn btn-paper btn-small", href: d.photos, target: "_blank", rel: "noopener" }, "上傳照片") : null,
+      ];
+      return h("div", { class: "pin pin-invite", style, "data-key": it.key },
+        h("span", { class: "inv-t" }, "還想對老師說些什麼？"),
+        h("span", { class: "inv-d" }, d.form ? "留言和照片都還在收，整理後會更新到這面牆上。" : "照片還在收，整理後會更新到這面牆上。"),
+        h("span", { class: "inv-acts" }, acts),
+        d.photo_rule ? h("span", { class: "inv-rule" }, d.photo_rule) : null);
+    }
     return h("button", { ...base, class: "pin pin-net" },
       h("span", { class: "net-t" }, "論文議題網"),
       h("span", { class: "net-d" }, `老師指導的 ${D.stats.theses_floor} 篇以上碩士論文，都在研究什麼？`),
@@ -120,6 +132,7 @@ window.Board = (() => {
   function render() {
     const pins = $("pins");
     const shown = items.filter((it) => {
+      if (it.type === "invite") return filter.type === "all" && !filter.tag && !filter.year;
       if (filter.type !== "all" && it.type !== filter.type && !(filter.type === "stat" && it.type === "network")) return false;
       if (filter.tag && !it.tags.includes(filter.tag)) return false;
       if (filter.year && String(it.year) !== filter.year) return false;
@@ -429,8 +442,9 @@ window.Board = (() => {
     const pins = $("pins");
     pins.addEventListener("click", (e) => {
       if (suppressClick) return;
+      if (e.target.closest("a")) return;
       const pin = e.target.closest(".pin");
-      if (pin) open(pin.dataset.key);
+      if (pin && pin.dataset.key !== "invite") open(pin.dataset.key);
     });
     bindDrag(pins);
     $("tag-toggle").addEventListener("click", () => togglePanel());
