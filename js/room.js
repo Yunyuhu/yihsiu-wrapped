@@ -130,7 +130,7 @@ window.Room = (() => {
 
     // 茶杯 → 常出沒的地點
     const cup = new THREE.Group();
-    cup.position.set(1.45, 1.1, -3.5);
+    cup.position.set(1.25, 1.1, -3.5);
     cup.add(cyl(.17, .17, .02, C.paper, 0, .01, 0));
     cup.add(cyl(.1, .08, .16, C.paper, 0, .1, 0));
     cup.add(cyl(.09, .09, .01, 0x8a5a2b, 0, .175, 0));
@@ -142,7 +142,7 @@ window.Room = (() => {
       cup.add(puff);
       anim.steam.push({ m: puff, off: i / 3 });
     }
-    g.add(target(cup, "813 的茶", "#story-places", [1.75, 1.5, -3.2]));
+    g.add(target(cup, "813 的茶", "#story-places", [1.3, 1.6, -3.3]));
 
     // Arduino 板子（LED 會閃）
     const ard = new THREE.Group();
@@ -184,10 +184,62 @@ window.Room = (() => {
     cam.add(lens);
     g.add(cam);
 
-    // 椅子
-    g.add(box(.7, .08, .7, C.teal, .45, .55, -2.95));
-    g.add(box(.7, .75, .07, C.teal, .45, .95, -2.62));
-    for (const [x, z] of [[.15, -3.25], [.75, -3.25], [.15, -2.65], [.75, -2.65]]) g.add(box(.05, .55, .05, C.ink, x, .275, z));
+    // 老師的黑色辦公椅（五爪滾輪、高椅背、扶手）
+    const office = new THREE.Group();
+    office.position.set(.45, 0, -2.85);
+    office.rotation.y = -.25;
+    const blk = 0x26242b, blk2 = 0x3a3842;
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const leg = box(.42, .05, .06, blk2, Math.cos(a) * .2, .09, Math.sin(a) * .2);
+      leg.rotation.y = -a;
+      office.add(leg);
+      office.add(mesh(new THREE.SphereGeometry(.05, 10, 8), mat(0x111014), Math.cos(a) * .4, .05, Math.sin(a) * .4));
+    }
+    office.add(cyl(.04, .04, .42, C.steel, 0, .3, 0));
+    office.add(box(.64, .1, .6, blk, 0, .56, 0));
+    office.add(box(.6, .05, .56, blk2, 0, .63, 0));
+    const back = box(.6, .82, .09, blk, 0, 1.06, .3);
+    back.rotation.x = -.12;
+    office.add(back);
+    office.add(box(.36, .14, .08, blk2, 0, 1.55, .37));
+    for (const x of [-.34, .34]) {
+      office.add(box(.04, .2, .04, blk2, x, .72, .02));
+      office.add(box(.08, .04, .34, blk, x, .83, 0));
+    }
+    g.add(office);
+
+    // 可以收起來的鐵椅子：很多人坐在這張椅子上哭過（彩蛋「衛生紙補給站」）
+    const steel = new THREE.Group();
+    steel.position.set(2.55, 0, -1.75);
+    steel.rotation.y = Math.PI / 2 - .75;
+    const metal = 0x9aa1a8, seat = 0xb9c0c7;
+    for (const x of [-.2, .2]) {
+      const front = box(.035, .5, .035, metal, x, .25, -.2);
+      front.rotation.x = -.1;
+      steel.add(front);
+      const rear = box(.035, 1.02, .035, metal, x, .51, .2);
+      rear.rotation.x = .1;
+      steel.add(rear);
+      const brace = box(.03, .03, .4, metal, x, .14, 0);
+      steel.add(brace);
+    }
+    steel.add(box(.44, .035, .42, seat, 0, .5, 0));
+    steel.add(box(.44, .035, .03, metal, 0, .48, -.2));
+    steel.add(box(.42, .2, .03, seat, 0, .88, .25));
+    steel.add(box(.4, .03, .03, metal, 0, .12, -.21));
+    g.add(target(steel, "那張鐵椅子", "#story-achievements", [2.55, 1.35, -1.75]));
+
+    // 衛生紙（放在書桌靠鐵椅子那一角）
+    const tissue = new THREE.Group();
+    tissue.position.set(1.75, 1.1, -3.45);
+    tissue.rotation.y = -.4;
+    tissue.add(box(.3, .12, .16, C.paper, 0, .06, 0));
+    tissue.add(box(.3, .02, .16, C.blue, 0, .03, 0));
+    const sheet = box(.1, .1, .005, 0xffffff, 0, .17, 0);
+    sheet.rotation.z = .2;
+    tissue.add(sheet);
+    g.add(tissue);
 
     // 白板 → 321
     const wb = new THREE.Group();
@@ -632,44 +684,84 @@ window.Room = (() => {
   /* 3D 的宜秀老師：大頭、灰頭髮、圓眼鏡、淺藍襯衫 */
   function buildHero() {
     const g = new THREE.Group();
-    const skin = 0xeebd96;
+    const skin = 0xf3c7a0, navy = 0x22325c, khaki = 0xcdb083, shirt = 0xbfd8f2, brown = 0x5b3a26, grey = 0x8c8a90, ink = 0x1c1a22;
     const limb = (len, r, color) => {
       const pivot = new THREE.Group();
-      pivot.add(mesh(new THREE.CylinderGeometry(r, r * .9, len, 10), mat(color), 0, -len / 2, 0));
+      pivot.add(mesh(new THREE.CylinderGeometry(r, r * .95, len, 12), mat(color), 0, -len / 2, 0));
       return pivot;
     };
-    const legL = limb(.55, .11, 0xc8b48a); legL.position.set(-.16, .62, 0);
-    const legR = limb(.55, .11, 0xc8b48a); legR.position.set(.16, .62, 0);
-    legL.add(box(.22, .1, .32, 0x3a3640, 0, -.6, .06)); legR.add(box(.22, .1, .32, 0x3a3640, 0, -.6, .06));
-    const body = mesh(new THREE.CylinderGeometry(.33, .38, .75, 16), mat(0x9cc6e8), 0, 1.0, 0);
-    const armL = limb(.5, .08, 0x9cc6e8); armL.position.set(-.42, 1.3, 0);
-    const armR = limb(.5, .08, 0x9cc6e8); armR.position.set(.42, 1.3, 0);
-    armL.add(mesh(new THREE.SphereGeometry(.09, 10, 8), mat(skin), 0, -.52, 0));
-    armR.add(mesh(new THREE.SphereGeometry(.09, 10, 8), mat(skin), 0, -.52, 0));
+    // 腿：卡其褲＋咖啡色鞋
+    const legL = limb(.5, .13, khaki); legL.position.set(-.17, .58, 0);
+    const legR = limb(.5, .13, khaki); legR.position.set(.17, .58, 0);
+    for (const leg of [legL, legR]) {
+      const shoe = mesh(new THREE.SphereGeometry(.15, 12, 8), mat(brown), 0, -.55, .06);
+      shoe.scale.set(1.1, .6, 1.5);
+      leg.add(shoe);
+    }
+    // 身體：圓圓的深藍毛衣，下襬一圈羅紋，V 領露出條紋襯衫
+    const body = mesh(new THREE.CylinderGeometry(.36, .42, .72, 20), mat(navy), 0, .98, 0);
+    const hem = mesh(new THREE.CylinderGeometry(.425, .43, .09, 20), mat(0x1b2849), 0, .66, 0);
+    const collar = new THREE.Group();
+    collar.position.set(0, 1.33, .2);
+    for (const x of [-1, 1]) {
+      const flap = box(.17, .1, .05, shirt, x * .1, 0, .12);
+      flap.rotation.z = x * .5;
+      collar.add(flap);
+    }
+    const vneck = mesh(new THREE.ConeGeometry(.12, .2, 3), mat(shirt), 0, -.08, .17);
+    vneck.rotation.x = Math.PI;
+    collar.add(vneck);
+    // 手臂：毛衣袖＋條紋襯衫袖口
+    const armL = limb(.46, .1, navy); armL.position.set(-.45, 1.28, 0);
+    const armR = limb(.46, .1, navy); armR.position.set(.45, 1.28, 0);
+    for (const arm of [armL, armR]) {
+      arm.add(mesh(new THREE.CylinderGeometry(.105, .105, .07, 12), mat(shirt), 0, -.47, 0));
+      arm.add(mesh(new THREE.SphereGeometry(.1, 10, 8), mat(skin), 0, -.56, 0));
+    }
+    // 頭：圓臉、大耳朵、灰色短髮、黑色方框眼鏡、瞇眼笑
     const head = new THREE.Group();
-    head.position.set(0, 1.85, 0);
-    head.add(mesh(new THREE.SphereGeometry(.5, 24, 18), mat(skin), 0, 0, 0));
-    // 灰白短髮：頭頂一片＋兩側鬢角＋前面一點瀏海
-    const hairMat = mat(0x8e8b94);
-    const hair = mesh(new THREE.SphereGeometry(.535, 24, 18, 0, Math.PI * 2, 0, Math.PI * .42), hairMat, 0, .02, -.02);
-    hair.rotation.x = -.18;
+    head.position.set(0, 1.86, 0);
+    const face = mesh(new THREE.SphereGeometry(.52, 28, 20), mat(skin), 0, 0, 0);
+    face.scale.set(1.05, .98, 1);
+    head.add(face);
+    for (const x of [-1, 1]) {
+      const ear = mesh(new THREE.SphereGeometry(.12, 12, 8), mat(skin), x * .53, -.02, -.02);
+      ear.scale.set(.6, 1, .8);
+      head.add(ear);
+    }
+    const hairMat = mat(grey);
+    const hair = mesh(new THREE.SphereGeometry(.555, 28, 18, 0, Math.PI * 2, 0, Math.PI * .4), hairMat, 0, .04, -.03);
+    hair.rotation.x = -.12;
+    hair.scale.set(1.04, 1, 1);
     head.add(hair);
-    for (const x of [-.47, .47]) head.add(mesh(new THREE.SphereGeometry(.13, 10, 8), hairMat, x, .08, -.06));
-    const fringe = mesh(new THREE.SphereGeometry(.2, 12, 8), hairMat, .12, .36, .34);
-    fringe.scale.set(1.6, .55, .7);
-    head.add(fringe);
-    // 眼鏡：細框、小眼珠、眉毛、腮紅
-    for (const x of [-.18, .18]) {
-      head.add(mesh(new THREE.TorusGeometry(.125, .018, 8, 24), mat(0x2b2830), x, -.03, .47));
-      head.add(mesh(new THREE.SphereGeometry(.04, 10, 8), mat(0x1c1a22), x, -.04, .47));
-      head.add(box(.13, .03, .02, 0x6f6b75, x, .16, .47));
-      const blush = mesh(new THREE.SphereGeometry(.06, 10, 8), mat(0xff9fb8), x * 1.75, -.17, .4);
+    const top = mesh(new THREE.SphereGeometry(.36, 16, 10), mat(0x77757c), 0, .4, -.02);
+    top.scale.set(1.2, .45, 1.1);
+    head.add(top);
+    for (const x of [-1, 1]) {
+      const side = mesh(new THREE.SphereGeometry(.14, 10, 8), hairMat, x * .47, .14, -.08);
+      side.scale.set(.6, 1.1, 1);
+      head.add(side);
+    }
+    const frame = mat(ink);
+    for (const x of [-1, 1]) {
+      const cx = x * .2;
+      head.add(box(.3, .035, .03, ink, cx, .05, .48));   // 上框
+      head.add(box(.3, .035, .03, ink, cx, -.12, .48));  // 下框
+      head.add(box(.035, .2, .03, ink, cx - .15, -.035, .48));
+      head.add(box(.035, .2, .03, ink, cx + .15, -.035, .48));
+      head.add(box(.035, .03, .4, ink, x * .37, .03, .28));  // 鏡腳
+      const eye = mesh(new THREE.TorusGeometry(.055, .016, 6, 12, Math.PI), frame, cx, -.05, .49);
+      head.add(eye);                                        // 瞇瞇眼
+      head.add(box(.15, .03, .02, 0x6c6a72, cx, .15, .48)); // 眉毛
+      const blush = mesh(new THREE.SphereGeometry(.07, 10, 8), mat(0xff9fb0), x * .32, -.22, .42);
       blush.scale.set(1.2, .6, .3);
       head.add(blush);
     }
-    head.add(box(.1, .018, .02, 0x2b2830, 0, -.02, .49));
-    head.add(mesh(new THREE.TorusGeometry(.07, .014, 6, 12, Math.PI), mat(0x8a3d3d), 0, -.22, .46)).rotation.z = Math.PI;
-    g.add(legL, legR, body, armL, armR, head);
+    head.add(box(.1, .03, .03, ink, 0, -.03, .5));          // 鼻樑
+    const smile = mesh(new THREE.TorusGeometry(.11, .022, 6, 14, Math.PI), mat(0x8a3d3d), 0, -.24, .46);
+    smile.rotation.z = Math.PI;
+    head.add(smile);
+    g.add(legL, legR, body, hem, collar, armL, armR, head);
     g.userData = { legL, legR, armL, armR, head };
     g.scale.setScalar(1.25);
     g.visible = false;
@@ -733,7 +825,7 @@ window.Room = (() => {
     gsap.ticker.lagSmoothing(500, 33);
     if (introTL) { introTL.kill(); introTL = null; }
     if (stage) { clearTimeout(stage.timer); stage = null; }
-    prompt("");
+    prompt();
     tickers.clear();
     $("home").classList.remove("intro");
     if (!campus) return;
@@ -762,25 +854,18 @@ window.Room = (() => {
     setTimeout(go, 700);
   }
 
-  /* 片頭是一連串「等你點一下」的段落：點了就往下走，沒點也會自己往下（不會卡住） */
+  /* 片頭自己播：每一段停一下就往下走；點畫面可以快轉到下一段 */
   let stage = null;     // { name, go(), timer }
-  function prompt(text) {
-    const el = $("intro-prompt");
-    if (!el) return;
-    el.textContent = text;
-    el.hidden = !text;
-    if (text) gsap.fromTo(el, { autoAlpha: 0, scale: .9 }, { autoAlpha: 1, scale: 1, duration: .3, ease: "back.out(2)" });
-  }
-  function waitTap(name, text, go, auto = 4500) {
-    prompt(text);
-    stage = { name, go, timer: setTimeout(() => advance(), auto) };
+  const PAUSE = { build: 650, jump: 1300, rub: 2000, rain: 900 };
+  function prompt() { const el = $("intro-prompt"); if (el) el.hidden = true; }
+  function waitTap(name, _text, go) {
+    stage = { name, go, timer: setTimeout(() => advance(), PAUSE[name] || 1000) };
   }
   function advance() {
     if (!stage) return;
     const s = stage;
     stage = null;
     clearTimeout(s.timer);
-    prompt("");
     s.go();
   }
   function introTap() { advance(); }
@@ -825,13 +910,13 @@ window.Room = (() => {
     function buildStep(i) {
       if (i >= batches.length) {
         run((tl) => campus.trees.forEach((t, k) => tl.to(t.scale, { x: 1, y: 1, z: 1, duration: .45, ease: "back.out(2)" }, k * .07)));
-        setTimeout(planeIn, 900);
+        setTimeout(planeIn, 700);
         return;
       }
-      waitTap("build", `點一下，把政大蓋起來（${i + 1}／${batches.length}）`, () => {
+      waitTap("build", "", () => {
         run((tl) => batches[i].forEach((p, k) => tl.to(p.obj.position, { y: p.y, duration: .7, ease: "bounce.out" }, k * .06)));
-        setTimeout(() => buildStep(i + 1), 650);
-      }, 2600);
+        setTimeout(() => buildStep(i + 1), 450);
+      });
     }
 
     // 3. 飛機飛到上空盤旋；點一下，老師跳下來
@@ -845,11 +930,11 @@ window.Room = (() => {
       const hover = (t) => { if (plane.userData.hovering) { plane.position.y = 15 + Math.sin(t * 2.4) * .35; plane.rotation.z = Math.sin(t * 2.4) * .06; } };
       plane.userData.hovering = true;
       tickers.add(hover);
-      setTimeout(() => waitTap("jump", "點一下，讓老師跳下來", () => {
+      setTimeout(() => waitTap("jump", "", () => {
         plane.userData.hovering = false;
         tickers.delete(hover);
         drop();
-      }, 4000), 1500);
+      }), 1500);
     }
 
     // 4. 老師掉下來、跌坐在地上摸屁股
@@ -890,7 +975,7 @@ window.Room = (() => {
       });
       orbit.isOrbit = true;
       tickers.add(orbit);
-      waitTap("rub", "點老師，幫他揉一揉", standUp, 4000);
+      waitTap("rub", "", standUp);
     }
     function standUp() {
       for (const f of [...tickers]) if (f.isRub || f.isOrbit) tickers.delete(f);
@@ -904,7 +989,7 @@ window.Room = (() => {
         .to(hero.position, { y: 0, duration: .25, ease: "bounce.out" })
         .to(hero.scale, { y: 1.25, duration: .2 }, 0)
         .set(hero.rotation, { x: 0 }, 0)
-        .call(() => waitTap("rain", "點一下天空，下一場雨", rainAndRun, 3500), null, .7));
+        .call(() => waitTap("rain", "", rainAndRun), null, .7));
     }
 
     // 5. 下雨了，老師跑進學校
@@ -935,7 +1020,7 @@ window.Room = (() => {
 
   function skipIntro() {
     if (stage) { clearTimeout(stage.timer); stage = null; }
-    prompt("");
+    prompt();
     if (introTL) { introTL.kill(); introTL = null; }
     if (introDone) finishIntro();
   }

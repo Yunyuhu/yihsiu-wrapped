@@ -436,7 +436,7 @@ window.Story = (() => {
 
     // 隱藏成就（點卡片翻面；衛生紙那張是彩蛋）
     const ach = D.copy.achievements.filter((a) => msgOf(a.name));
-    if (ach.length) list.push({ bg: C.orange, fg: C.ink, tech: "pixels", mark: "8-BIT", build(card, inner) {
+    if (ach.length) list.push({ id: "achievements", bg: C.orange, fg: C.ink, tech: "pixels", mark: "8-BIT", build(card, inner) {
       const badges = ach.map((a) => {
         const b = h("div", { class: "badge" },
           h("div", { class: "badge-face" }, h("b", {}, a.title), h("span", {}, `— ${a.name}`)),
@@ -790,46 +790,72 @@ window.Story = (() => {
   }
 
   /* ---------- 宜秀老師小人：Q 版大頭，眼睛跟著游標、會眨眼，換頁時一路跳過去；點他會說一句同學記下的話 ---------- */
+  // 每個科技場景換一種載體：卡通、線稿、線框＋VR、像素、羊毛氈、水彩（照同學給的參考圖）
   const AV_STYLE = {
-    constellation: ["flat"], circuit: ["line"], browser: ["line"], cursor: ["flat"], scan: ["flat", "book"],
+    constellation: ["felt", "bulb"], circuit: ["line"], browser: ["line"], cursor: ["flat"], scan: ["water", "book"],
     grid3d: ["wire", "headset"], viewfinder: ["flat", "box"], pixels: ["pixel"], audio: ["flat", "mic"],
   };
   const PIXEL = [
-    "....HHHHHH....", "..HHHHHHHHHH..", ".HHHHHHHHHHHH.", ".HSSSSSSSSSSH.",
-    "SSGGGGSSGGGGSS", "SSGWEGGGGWEGSS", "SSGGGGSSGGGGSS", ".SSRSSSSSSRSS.", ".SSSSSMMSSSSS.", "..SSSSSSSSSS..",
-    "...BBBBBBBB...", "..BBBBBBBBBB..", ".SBBBBBBBBBBS.", ".SBBBBBBBBBBS.", "..BBBBBBBBBB..",
-    "...PPP..PPP...", "...PPP..PPP...", "..KKKK..KKKK..",
+    "......DDDD......", "...DDHHHHHHDD...", "..DHHHHHHHHHHD..", "..HHHSSSSSSHHH..", ".SHSSSSSSSSSSHS.",
+    ".SSGGGGSSGGGGSS.", ".SSGWEGGGGWEGSS.", ".SSGGGGSSGGGGSS.", ".SRRSSSSSSSSRRS.", "..SSSSMMMMSSSS..", "...SSSSMMSSSS...",
+    "....NNLLLLNN....", "..NNNNLLLLNNNN..", ".NNNNNNLLNNNNNN.", ".NNNNNNNNNNNNNN.", ".LNNNNNNNNNNNNL.", ".SNNNNNNNNNNNNS.",
+    "..NNNNNNNNNNNN..", "...KKKKKKKKKK...", "...KKKK..KKKK...", "...KKKK..KKKK...", "..BBBBB..BBBBB..",
   ];
-  const PIXEL_C = { H: "#9a97a0", S: "#f0c39d", G: "#1c1a22", W: "#ffffff", E: "#1c1a22", R: "#ff9fb8", M: "#8a3d3d", B: "#8fc1ea", P: "#3a3640", K: "#1c1a22" };
+  const PIXEL_C = { D: "#6e6c73", H: "#8f8d93", S: "#f6cfa8", G: "#1c1a22", W: "#ffffff", E: "#1c1a22", R: "#ff9fb0", M: "#7a2e2e", N: "#24345f", L: "#cfe3f7", K: "#d2b07a", B: "#5b3a26" };
   function avatarMarkup() {
-    const px = PIXEL.flatMap((row, y) => [...row].map((c, x) => (PIXEL_C[c] ? `<rect x="${x * 5}" y="${y * 6}" width="5" height="6" fill="${PIXEL_C[c]}"/>` : ""))).join("");
+    const px = PIXEL.flatMap((row, y) => [...row].map((c, x) => (PIXEL_C[c] ? `<rect x="${x * 5}" y="${y * 5}" width="5" height="5" fill="${PIXEL_C[c]}"/>` : ""))).join("");
     return `
       <span class="av-shadow"></span>
       <span class="av-body">
-        <svg class="av-svg" viewBox="0 0 80 112" aria-hidden="true">
-          <g class="leg leg-b"><rect x="31" y="84" width="8" height="15" rx="4" class="pants"/><ellipse cx="34" cy="101" rx="7" ry="4" class="shoe"/></g>
-          <g class="leg leg-f"><rect x="41" y="84" width="8" height="15" rx="4" class="pants"/><ellipse cx="46" cy="101" rx="7" ry="4" class="shoe"/></g>
-          <g class="arm arm-b"><rect x="19" y="62" width="8" height="19" rx="4" class="shirt"/><circle cx="23" cy="83" r="4" class="skin"/></g>
-          <path class="shirt" d="M27 59 h26 a6 6 0 0 1 6 6 v19 a4 4 0 0 1 -4 4 h-30 a4 4 0 0 1 -4 -4 v-19 a6 6 0 0 1 6 -6z"/>
-          <path class="collar" d="M34 59 l6 7 l6 -7"/>
-          <g class="arm arm-f"><rect x="53" y="62" width="8" height="19" rx="4" class="shirt"/><circle cx="57" cy="83" r="4" class="skin"/></g>
+        <svg class="av-svg" viewBox="0 0 100 130" aria-hidden="true">
+          <defs>
+            <pattern id="av-stripe" width="3" height="3" patternUnits="userSpaceOnUse"><rect width="3" height="3" fill="#e6f0fb"/><rect width="1.1" height="3" fill="#6f9fd6"/></pattern>
+            <filter id="av-felt" x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency="1.3" numOctaves="2" seed="4" result="n"/>
+              <feDisplacementMap in="SourceGraphic" in2="n" scale="2.4" xChannelSelector="R" yChannelSelector="G" result="fuzzy"/>
+              <feColorMatrix in="n" type="saturate" values="0" result="g"/>
+              <feComponentTransfer in="g" result="g2"><feFuncR type="linear" slope=".35" intercept=".72"/><feFuncG type="linear" slope=".35" intercept=".72"/><feFuncB type="linear" slope=".35" intercept=".72"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>
+              <feComposite in="g2" in2="fuzzy" operator="in" result="tex"/>
+              <feBlend in="fuzzy" in2="tex" mode="multiply"/>
+            </filter>
+            <filter id="av-water" x="-10%" y="-10%" width="120%" height="120%">
+              <feTurbulence type="fractalNoise" baseFrequency=".05" numOctaves="3" seed="7" result="n"/>
+              <feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G" result="d"/>
+              <feGaussianBlur in="d" stdDeviation=".45"/>
+            </filter>
+          </defs>
+          <g class="leg leg-b"><rect x="37" y="94" width="12" height="20" rx="3" class="pants"/><path class="crease" d="M43 98 v13"/><path class="shoe" d="M35 113 h14 a3 3 0 0 1 3 3 v2 a2 2 0 0 1 -2 2 h-16 a3.5 3.5 0 0 1 1 -7z"/></g>
+          <g class="leg leg-f"><rect x="51" y="94" width="12" height="20" rx="3" class="pants"/><path class="crease" d="M57 98 v13"/><path class="shoe" d="M51 113 h14 a3.5 3.5 0 0 1 1 7 h-16 a2 2 0 0 1 -2 -2 v-2 a3 3 0 0 1 3 -3z"/></g>
+          <g class="arm arm-b"><rect x="21" y="63" width="12" height="24" rx="6" class="sweater"/><rect x="21.5" y="84" width="11" height="5" rx="2" class="cuff"/><circle cx="27" cy="92" r="5" class="skin"/></g>
+          <path class="sweater" d="M31 67 C31 61 37 58 43 58 L57 58 C63 58 69 61 69 67 L71 92 C71 95 69 97 66 97 L34 97 C31 97 29 95 29 92 Z"/>
+          <rect x="29.5" y="90" width="41" height="7" rx="3" class="hem"/>
+          <path class="rib" d="M34 91.5 v4 M38 91.5 v4 M42 91.5 v4 M46 91.5 v4 M50 91.5 v4 M54 91.5 v4 M58 91.5 v4 M62 91.5 v4 M66 91.5 v4"/>
+          <path class="cuff" d="M42 58 L50 73 L58 58 Z"/>
+          <path class="cuff" d="M42.5 57.5 L37.5 64 L47 62.5 Z"/><path class="cuff" d="M57.5 57.5 L62.5 64 L53 62.5 Z"/>
+          <path class="vline" d="M40.5 58.5 L50 75 L59.5 58.5"/>
+          <g class="arm arm-f"><rect x="67" y="63" width="12" height="24" rx="6" class="sweater"/><rect x="67.5" y="84" width="11" height="5" rx="2" class="cuff"/><circle cx="73" cy="92" r="5" class="skin"/></g>
+          <g class="prop book"><rect x="54" y="68" width="18" height="24" rx="2" fill="#8a5a3a" stroke="#1c1a22" stroke-width="1.6"/><path d="M57 68 v24" stroke="#5e3c26" stroke-width="1.4"/><rect x="60" y="74" width="9" height="3" rx="1" fill="#e6c88f"/></g>
+          <g class="prop mic"><rect x="70.5" y="79" width="5" height="17" rx="2.5" fill="#1c1a22"/><circle cx="73" cy="76" r="5.5" fill="#c9c4bb" stroke="#1c1a22" stroke-width="1.6"/><path d="M69 76 h8 M73 71.5 v9" stroke="#8d887f" stroke-width=".8"/></g>
           <g class="head">
-            <ellipse cx="17.5" cy="37" rx="4" ry="5" class="skin"/><ellipse cx="62.5" cy="37" rx="4" ry="5" class="skin"/>
-            <circle cx="40" cy="34" r="23" class="skin"/>
-            <path class="hair" d="M17 35 C14 13 29 7 40 7 C53 7 67 13 63 35 C61 27 57 22 51 19 C45 24 32 25 24 21 C20 25 18 30 17 35Z"/>
-            <path class="hair-hi" d="M31 12 C36 10 45 10 50 12.5"/>
-            <path class="brow" d="M27 28.5 h8 M45 28.5 h8"/>
-            <g class="eyes"><ellipse class="eye" cx="31" cy="38" rx="2.6" ry="3.1"/><ellipse class="eye" cx="49" cy="38" rx="2.6" ry="3.1"/></g>
-            <g class="glasses"><rect x="23.5" y="31.5" width="15" height="13" rx="5"/><rect x="41.5" y="31.5" width="15" height="13" rx="5"/><path d="M38.5 37 h3 M23.5 36 l-5 -1.5 M56.5 36 l5 -1.5"/></g>
-            <ellipse class="blush" cx="25.5" cy="48.5" rx="4" ry="2.2"/><ellipse class="blush" cx="54.5" cy="48.5" rx="4" ry="2.2"/>
-            <path class="mouth" d="M36 50.5 q4 4 8 0"/>
-            <ellipse class="mouth-o" cx="40" cy="52" rx="3" ry="3.6"/>
+            <ellipse cx="26" cy="40" rx="5" ry="7" class="skin"/><ellipse cx="74" cy="40" rx="5" ry="7" class="skin"/>
+            <path class="ear-in" d="M27 37 q-2 3 0 6 M73 37 q2 3 0 6"/>
+            <ellipse cx="50" cy="38" rx="24" ry="22.5" class="skin"/>
+            <path class="hair" d="M26.5 37 C24 19 35 10 50 10 C65 10 76 19 73.5 37 C72 31 70 27.5 67 25.5 C59 28 41 28 33 25.5 C30 27.5 28 31 26.5 37 Z"/>
+            <path class="hair-dark" d="M32 21 C37 13.5 63 13.5 68 21 C60 18.5 40 18.5 32 21 Z"/>
+            <path class="hair-line" d="M37 17 l2 4 M44 14 l1 4.5 M51 13.5 l0 4.5 M58 14.5 l-1 4.5 M64 17 l-2 3.5"/>
+            <path class="brow" d="M36 29.5 q5 -2.2 9.5 0 M54.5 29.5 q5 -2.2 9.5 0"/>
+            <g class="eyes"><ellipse class="eye" cx="40.5" cy="38" rx="3.1" ry="3.5"/><ellipse class="eye" cx="59.5" cy="38" rx="3.1" ry="3.5"/><circle class="eye-hi" cx="41.6" cy="36.7" r="1.1"/><circle class="eye-hi" cx="60.6" cy="36.7" r="1.1"/></g>
+            <path class="eye-happy" d="M37.5 39 q3 -4 6 0 M56.5 39 q3 -4 6 0"/>
+            <g class="glasses"><rect x="33" y="32" width="15" height="11.5" rx="3"/><rect x="52" y="32" width="15" height="11.5" rx="3"/><path d="M48 36 h4 M33 35.5 l-6.5 -1.5 M67 35.5 l6.5 -1.5"/></g>
+            <ellipse class="blush" cx="34" cy="48.5" rx="4.5" ry="2.6"/><ellipse class="blush" cx="66" cy="48.5" rx="4.5" ry="2.6"/>
+            <path class="nose" d="M48.5 44.5 q1.5 2 3 0"/>
+            <path class="mouth" d="M44 50 q6 5.5 12 0"/>
+            <g class="mouth-o"><path d="M43 49 q7 0.5 14 0 q-1 9.5 -7 9.5 q-6 0 -7 -9.5z" fill="#7a2e2e" stroke="#1c1a22" stroke-width="1.4"/><ellipse cx="50" cy="55.5" rx="3.6" ry="2" fill="#ff8a9b"/></g>
           </g>
-          <g class="prop headset"><rect x="18" y="28" width="44" height="19" rx="7"/><path d="M18 36 h-5 M62 36 h5"/><path class="lens-glow" d="M26 37 h28"/></g>
-          <g class="prop mic"><rect x="56" y="68" width="5" height="16" rx="2.5"/><circle cx="58.5" cy="65" r="5.5"/></g>
-          <g class="prop book"><rect x="50" y="66" width="21" height="25" rx="2"/><path d="M60.5 66 v25"/></g>
+          <g class="prop headset"><rect x="29" y="29" width="42" height="17" rx="7"/><path d="M29 36 h-4 M71 36 h4"/><path class="lens-glow" d="M36 37.5 h28"/></g>
+          <g class="prop bulb"><path class="rays" d="M84 4 v-3 M93 9 l3 -2 M75 9 l-3 -2 M96 18 h3 M72 18 h-3"/><circle cx="84" cy="16" r="7" fill="#ffe800" stroke="#1c1a22" stroke-width="1.6"/><rect x="81" y="22" width="6" height="4" rx="1" fill="#c9c4bb" stroke="#1c1a22" stroke-width="1.2"/></g>
         </svg>
-        <svg class="av-pixel" viewBox="0 0 70 108" aria-hidden="true" shape-rendering="crispEdges">${px}</svg>
+        <svg class="av-pixel" viewBox="0 0 80 110" aria-hidden="true" shape-rendering="crispEdges">${px}</svg>
       </span>
       <span class="av-say" hidden></span>
       <span class="av-tag">宜秀老師 99%</span>`;
@@ -857,6 +883,9 @@ window.Story = (() => {
     const body = av.querySelector(".av-body");
     const lines = avatarLines();
     if (lines.length) say(`「${lines[sayIdx++ % lines.length]}」`);
+    av.classList.add("happy", "waving");
+    clearTimeout(pokeAvatar.t);
+    pokeAvatar.t = setTimeout(() => av.classList.remove("happy", "waving"), 2600);
     if (reduced) return;
     gsap.timeline({ overwrite: true })
       .to(body, { y: -34, rotation: 360 * (Math.random() < .5 ? 1 : -1), duration: .45, ease: "power2.out" })
@@ -889,8 +918,8 @@ window.Story = (() => {
     // 一路跳過去：距離越遠跳越多下，落地時壓扁一下
     const body = av.querySelector(".av-body");
     const hops = Math.max(2, Math.min(5, Math.round(Math.abs(x - from) / 110)));
-    av.classList.add("walking");
-    gsap.to(av, { x, duration: hops * .3, ease: "none", overwrite: true, onComplete: () => av.classList.remove("walking") });
+    av.classList.add("walking", "happy");
+    gsap.to(av, { x, duration: hops * .3, ease: "none", overwrite: true, onComplete: () => av.classList.remove("walking", "happy") });
     const tl = gsap.timeline({ overwrite: true });
     for (let k = 0; k < hops; k++) {
       tl.to(body, { y: -20, scaleY: 1.06, scaleX: .95, duration: .15, ease: "power2.out" })

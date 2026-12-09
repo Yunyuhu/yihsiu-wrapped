@@ -596,55 +596,72 @@ a { color: inherit; }
   .device.on *, .device * { animation: none !important; transition: none !important; }
 }
 
-/* 宜秀老師小人：Q 版大頭 */
+/* 宜秀老師小人：照參考圖——灰色平頭、黑方框眼鏡、深藍 V 領毛衣、藍白條紋襯衫、卡其褲 */
 .avatar {
   --face: 1; --ex: 0; --ey: 0;
   position: absolute;
   z-index: 17;
   left: 0;
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 72px);
-  width: 64px;
-  height: 90px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 70px);
+  width: 76px;
+  height: 99px;
   pointer-events: none;
 }
 .av-body { position: absolute; inset: 0; display: block; pointer-events: auto; cursor: pointer; transform-origin: 50% 100%; touch-action: manipulation; }
 .av-body:focus-visible { outline: 3px solid var(--pink); outline-offset: 4px; border-radius: 12px; }
-.av-shadow { position: absolute; left: 50%; bottom: -4px; width: 40px; height: 8px; margin-left: -20px; border-radius: 50%; background: rgba(28, 26, 34, .18); }
+.av-shadow { position: absolute; left: 50%; bottom: -4px; width: 46px; height: 8px; margin-left: -23px; border-radius: 50%; background: rgba(28, 26, 34, .2); }
 .avatar svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; transform: scaleX(var(--face)); }
 .avatar .av-pixel { display: none; }
-.avatar .skin { fill: #f0c39d; stroke: var(--ink); stroke-width: 1.4; }
-.avatar .shirt { fill: #8fc1ea; stroke: var(--ink); stroke-width: 1.4; }
-.avatar .collar { fill: #fbfaf6; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; }
-.avatar .pants { fill: #3a3640; }
-.avatar .shoe { fill: var(--ink); }
-.avatar .hair { fill: #9a97a0; stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
-.avatar .hair-hi { fill: none; stroke: #d6d3da; stroke-width: 2.4; stroke-linecap: round; }
-.avatar .brow { fill: none; stroke: #6f6b75; stroke-width: 2; stroke-linecap: round; }
+.avatar .skin { fill: #f6cfa8; stroke: var(--ink); stroke-width: 1.8; }
+.avatar .ear-in { fill: none; stroke: #d9a47c; stroke-width: 1.3; stroke-linecap: round; }
+.avatar .sweater { fill: #24345f; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
+.avatar .hem { fill: #1d2a4f; stroke: var(--ink); stroke-width: 1.6; }
+.avatar .rib { fill: none; stroke: #3c4f80; stroke-width: 1; }
+.avatar .cuff { fill: url(#av-stripe); stroke: var(--ink); stroke-width: 1.4; stroke-linejoin: round; }
+.avatar .vline { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
+.avatar .pants { fill: #d2b07a; stroke: var(--ink); stroke-width: 1.8; }
+.avatar .crease { fill: none; stroke: #a9895a; stroke-width: 1.1; }
+.avatar .shoe { fill: #5b3a26; stroke: var(--ink); stroke-width: 1.6; }
+.avatar .hair { fill: #8f8d93; stroke: var(--ink); stroke-width: 1.8; stroke-linejoin: round; }
+.avatar .hair-dark { fill: #6e6c73; }
+.avatar .hair-line { fill: none; stroke: #5d5b62; stroke-width: 1.3; stroke-linecap: round; }
+.avatar .brow { fill: none; stroke: #5d5b62; stroke-width: 2.2; stroke-linecap: round; }
 .avatar .eyes { transform: translate(calc(var(--ex) * 1px), calc(var(--ey) * 1px)); transition: transform .15s ease-out; }
 .avatar .eye { fill: var(--ink); transform-box: fill-box; transform-origin: center; animation: av-blink 4.6s infinite; }
-.avatar .glasses { fill: rgba(255, 255, 255, .25); stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
-.avatar .blush { fill: #ff9fb8; opacity: .7; }
-.avatar .mouth { fill: none; stroke: #8a3d3d; stroke-width: 1.8; stroke-linecap: round; }
-.avatar .mouth-o { fill: #8a3d3d; display: none; }
-.avatar.talking .mouth { display: none; }
-.avatar.talking .mouth-o { display: inline; animation: av-talk .24s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
+.avatar .eye-hi { fill: #fff; }
+.avatar .eye-happy { display: none; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.avatar .glasses { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.avatar .blush { fill: #ff9fb0; opacity: .75; }
+.avatar .nose { fill: none; stroke: #c98d66; stroke-width: 1.3; stroke-linecap: round; }
+.avatar .mouth { fill: none; stroke: #7a2e2e; stroke-width: 2; stroke-linecap: round; }
+.avatar .mouth-o { display: none; }
+.avatar.happy .eyes { display: none; }
+.avatar.happy .eye-happy { display: inline; }
+.avatar.happy .mouth, .avatar.talking .mouth { display: none; }
+.avatar.happy .mouth-o, .avatar.talking .mouth-o { display: inline; }
+.avatar.talking .mouth-o { animation: av-talk .24s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 0; }
 .avatar .head { transform-box: fill-box; transform-origin: 50% 90%; animation: av-nod 3.2s ease-in-out infinite; }
-.avatar .prop { display: none; fill: var(--ink); stroke: var(--ink); stroke-width: 1.5; }
+.avatar .prop { display: none; }
 .avatar .headset rect { fill: var(--ink); }
+.avatar .headset path { stroke: var(--ink); stroke-width: 2.4; }
 .avatar .headset .lens-glow { stroke: var(--teal); stroke-width: 3; stroke-linecap: round; animation: av-glow 1.2s ease-in-out infinite alternate; }
-.avatar .mic circle { fill: #b9b4ab; }
-.avatar .book rect { fill: var(--yellow); }
-.avatar .leg, .avatar .arm { transform-box: fill-box; transform-origin: 50% 0; }
-.avatar.walking .arm-f { transform: rotate(-150deg); }
-.avatar.walking .arm-b { transform: rotate(150deg); }
-.avatar.walking .leg-f { transform: rotate(-18deg); }
-.avatar.walking .leg-b { transform: rotate(18deg); }
+.avatar .bulb .rays { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.avatar .bulb { transform-box: fill-box; transform-origin: 50% 100%; animation: av-bulb 1.6s ease-in-out infinite; }
+.avatar .leg, .avatar .arm { transform-box: fill-box; transform-origin: 50% 8%; transition: transform .15s ease-out; }
+.avatar.walking .arm-f, .avatar.waving .arm-f { transform: rotate(-155deg); }
+.avatar.walking .arm-b { transform: rotate(155deg); }
+.avatar.waving .arm-f { animation: av-wave .3s ease-in-out infinite alternate; }
+.avatar.walking .leg-f { transform: rotate(-16deg); }
+.avatar.walking .leg-b { transform: rotate(16deg); }
+.avatar.p-mic .arm-f, .avatar.p-book .arm-f { transform: rotate(-12deg); }
 .avatar.walking .av-pixel { animation: av-bob .15s steps(2) infinite alternate; }
 @keyframes av-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
 @keyframes av-nod { 0%, 100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
-@keyframes av-talk { from { transform: scaleY(.5); } to { transform: scaleY(1.1); } }
+@keyframes av-talk { from { transform: scaleY(.55); } to { transform: scaleY(1.05); } }
 @keyframes av-glow { from { opacity: .4; } to { opacity: 1; } }
 @keyframes av-bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@keyframes av-wave { from { transform: rotate(-140deg); } to { transform: rotate(-170deg); } }
+@keyframes av-bulb { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-2px) scale(1.06); } }
 /* 說話泡泡 */
 .av-say {
   position: absolute;
@@ -665,15 +682,23 @@ a { color: inherit; }
 .avatar.say-left .av-say { left: auto; right: -4px; }
 .avatar.say-left .av-say::after { left: auto; right: 22px; }
 /* 線稿、線框：只剩線條 */
-.avatar.s-line .skin, .avatar.s-line .shirt, .avatar.s-line .pants, .avatar.s-line .shoe, .avatar.s-line .hair, .avatar.s-line .collar,
-.avatar.s-wire .skin, .avatar.s-wire .shirt, .avatar.s-wire .pants, .avatar.s-wire .shoe, .avatar.s-wire .hair, .avatar.s-wire .collar { fill: none; stroke: currentColor; stroke-width: 1.6; }
-.avatar.s-line .glasses, .avatar.s-wire .glasses, .avatar.s-line .brow, .avatar.s-wire .brow { stroke: currentColor; fill: none; }
+.avatar.s-line .skin, .avatar.s-line .sweater, .avatar.s-line .hem, .avatar.s-line .cuff, .avatar.s-line .pants, .avatar.s-line .shoe, .avatar.s-line .hair,
+.avatar.s-wire .skin, .avatar.s-wire .sweater, .avatar.s-wire .hem, .avatar.s-wire .cuff, .avatar.s-wire .pants, .avatar.s-wire .shoe, .avatar.s-wire .hair { fill: none; stroke: currentColor; stroke-width: 1.8; }
+.avatar.s-line .glasses, .avatar.s-wire .glasses, .avatar.s-line .brow, .avatar.s-wire .brow, .avatar.s-line .vline, .avatar.s-wire .vline,
+.avatar.s-line .mouth, .avatar.s-wire .mouth, .avatar.s-line .eye-happy, .avatar.s-wire .eye-happy { stroke: currentColor; fill: none; }
 .avatar.s-line .eye, .avatar.s-wire .eye { fill: currentColor; }
-.avatar.s-line .blush, .avatar.s-wire .blush, .avatar.s-line .hair-hi, .avatar.s-wire .hair-hi { display: none; }
-.avatar.s-wire .shirt, .avatar.s-wire .pants, .avatar.s-wire .hair { stroke-dasharray: 3 2; }
-.avatar.p-headset .headset, .avatar.p-mic .mic, .avatar.p-book .book { display: inline; }
-.avatar.p-headset .eyes, .avatar.p-headset .glasses, .avatar.p-headset .brow { display: none; }
-.avatar.s-wire .headset rect { fill: none; stroke: currentColor; }
+.avatar.s-line .blush, .avatar.s-wire .blush, .avatar.s-line .hair-dark, .avatar.s-wire .hair-dark, .avatar.s-line .rib, .avatar.s-wire .rib,
+.avatar.s-line .crease, .avatar.s-wire .crease, .avatar.s-line .ear-in, .avatar.s-wire .ear-in, .avatar.s-line .nose, .avatar.s-wire .nose,
+.avatar.s-line .hair-line, .avatar.s-wire .hair-line { display: none; }
+.avatar.s-wire .sweater, .avatar.s-wire .pants, .avatar.s-wire .hair { stroke-dasharray: 3 2; }
+.avatar.p-headset .headset, .avatar.p-mic .mic, .avatar.p-book .book, .avatar.p-bulb .bulb { display: inline; }
+.avatar.p-headset .eyes, .avatar.p-headset .eye-happy, .avatar.p-headset .glasses, .avatar.p-headset .brow { display: none; }
+.avatar.s-wire .headset rect { fill: none; stroke: currentColor; stroke-width: 2; }
+/* 羊毛氈、水彩 */
+.avatar.s-felt .av-svg { filter: url(#av-felt); }
+.avatar.s-water .av-svg { filter: url(#av-water) saturate(.85); }
+.avatar.s-water .skin, .avatar.s-water .sweater, .avatar.s-water .pants, .avatar.s-water .hair, .avatar.s-water .shoe, .avatar.s-water .hem { stroke: rgba(28, 26, 34, .45); stroke-width: 1.2; }
+.avatar.s-water .sweater { fill: #4a5f94; }
 /* 像素版 */
 .avatar.s-pixel .av-svg { display: none; }
 .avatar.s-pixel .av-pixel { display: block; }
@@ -693,11 +718,11 @@ a { color: inherit; }
 }
 .avatar.p-box.talking .av-tag { display: none; }
 @media (max-width: 560px) {
-  .avatar { width: 50px; height: 70px; bottom: calc(env(safe-area-inset-bottom, 0px) + 70px); }
+  .avatar { width: 58px; height: 76px; bottom: calc(env(safe-area-inset-bottom, 0px) + 70px); }
   .av-say { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .avatar .eye, .avatar .head, .avatar .headset .lens-glow { animation: none; }
+  .avatar .eye, .avatar .head, .avatar .headset .lens-glow, .avatar .bulb, .avatar.waving .arm-f { animation: none; }
 }
 
 /* 2017：政大正門與研究大樓（依實景簡化） */
