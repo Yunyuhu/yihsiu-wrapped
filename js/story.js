@@ -181,19 +181,43 @@ window.Story = (() => {
       scene.setAttribute("viewBox", "0 0 560 300");
       scene.setAttribute("class", "campus");
       scene.setAttribute("aria-hidden", "true");
-      const windows = [];
-      for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) windows.push(`<rect x="${352 + c * 40}" y="${56 + r * 36}" width="26" height="22" class="win${r === 1 && c === 2 ? " w813" : ""}"/>`);
+      // 依政大正門實景：研究大樓（白色磁磚、側面直書「研究大樓」）、紅褐色石碑（校徽＋金字）、紅磚警衛亭與平頂雨遮
+      const wins = [];
+      for (let r = 0; r < 7; r++) for (let c = 0; c < 6; c++) {
+        const x = 104 + c * 34, y = 112 + r * 32;
+        wins.push(`<rect x="${x}" y="${y}" width="${c % 3 === 1 ? 22 : 16}" height="20" class="${r === 0 && c === 4 ? "win w813" : r === 2 ? "win-panel" : "win"}"/>`);
+      }
+      const slits = [];
+      for (let r = 0; r < 9; r++) for (let c = 0; c < 3; c++) slits.push(`<rect x="${428 + c * 30}" y="${70 + r * 28}" width="18" height="7" class="slit"/>`);
+      scene.setAttribute("viewBox", "0 0 640 380");
       scene.innerHTML = `
-        <path d="M0 290 H560" class="ground"/>
-        <circle cx="262" cy="232" r="34" class="tree"/><circle cx="292" cy="246" r="26" class="tree"/><rect x="270" y="250" width="8" height="40" class="trunk"/>
-        <rect x="330" y="30" width="200" height="260" class="bldg"/>
-        <rect x="330" y="30" width="200" height="16" class="bldg-top"/>
-        ${windows.join("")}
-        <text x="430" y="284" text-anchor="middle" class="bldg-name">研究大樓</text>
-        <text x="445" y="82" text-anchor="middle" class="w813-label">813</text>
-        <rect x="24" y="118" width="30" height="172" class="pillar"/><rect x="186" y="118" width="30" height="172" class="pillar"/>
-        <rect x="10" y="86" width="220" height="40" class="lintel"/>
-        <text x="120" y="114" text-anchor="middle" class="gate-name">國立政治大學</text>`;
+        <defs><pattern id="tiles" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M8 0H0V8" fill="none" stroke="#d9d6cf" stroke-width="1"/></pattern></defs>
+        <path d="M0 300 Q90 230 200 268 L200 352 L0 352Z" class="hill"/>
+        <rect x="400" y="52" width="132" height="300" class="tower"/><rect x="412" y="34" width="84" height="22" class="tower"/>
+        <rect x="400" y="96" width="132" height="10" class="trim"/>
+        ${slits.join("")}
+        <rect x="330" y="88" width="76" height="264" class="wing"/><rect x="330" y="88" width="76" height="12" class="trim"/>
+        <rect x="150" y="52" width="170" height="40" class="main-top"/>
+        <rect x="90" y="90" width="250" height="262" class="main"/><rect x="90" y="90" width="250" height="262" fill="url(#tiles)"/>
+        <rect x="84" y="84" width="262" height="10" class="ledge"/><rect x="144" y="46" width="182" height="8" class="ledge"/>
+        ${wins.join("")}
+        <text x="248" y="106" text-anchor="middle" class="w813-label">813</text>
+        <g class="bldg-name"><text x="322" y="130">研</text><text x="322" y="156">究</text><text x="322" y="182">大</text><text x="322" y="208">樓</text></g>
+        <path d="M446 132 L446 120" stroke="#ff48b0" stroke-width="0"/>
+        <ellipse cx="150" cy="312" rx="72" ry="56" class="tree"/><ellipse cx="210" cy="300" rx="52" ry="58" class="tree t2"/>
+        <ellipse cx="372" cy="306" rx="58" ry="50" class="tree t2"/><ellipse cx="610" cy="298" rx="46" ry="60" class="tree"/>
+        <path d="M232 352 L250 296 L268 352Z M256 352 L272 304 L288 352Z" class="shrub"/>
+        <rect x="246" y="262" width="5" height="90" class="pole"/><rect x="242" y="250" width="34" height="13" rx="3" class="signal"/>
+        <polygon points="276,304 336,304 344,352 268,352" class="obelisk-base"/>
+        <polygon points="292,124 320,124 325,352 287,352" class="obelisk"/>
+        <circle cx="306" cy="156" r="12" class="emblem"/>
+        <g class="plum"><circle cx="306" cy="150" r="3.4"/><circle cx="311.7" cy="154" r="3.4"/><circle cx="309.5" cy="160.8" r="3.4"/><circle cx="302.5" cy="160.8" r="3.4"/><circle cx="300.3" cy="154" r="3.4"/></g>
+        <g class="gold"><text x="306" y="192">國</text><text x="306" y="214">立</text><text x="306" y="236">政</text><text x="306" y="258">治</text><text x="306" y="280">大</text><text x="306" y="302">學</text></g>
+        <polygon points="392,280 616,280 606,300 402,300" class="roof"/>
+        <rect x="420" y="300" width="168" height="52" class="brick"/>
+        <rect x="432" y="308" width="16" height="14" class="bwin"/><rect x="456" y="308" width="16" height="14" class="bwin"/><rect x="530" y="308" width="16" height="14" class="bwin"/><rect x="554" y="308" width="16" height="14" class="bwin"/>
+        <rect x="490" y="314" width="26" height="38" class="door"/>
+        <rect x="0" y="352" width="640" height="14" class="walk"/><rect x="0" y="364" width="640" height="4" class="curb"/><rect x="0" y="368" width="640" height="12" class="road"/>`;
       card.append(scene);
       inner.append(kicker, big, text, sticker);
       hide(text, sticker);

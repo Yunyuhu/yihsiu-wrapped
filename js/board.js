@@ -283,6 +283,7 @@ window.Board = (() => {
 
   /* ---------- 留言與貼圖：大家留下的足跡 ---------- */
   const GB_LOCAL = "yixiu-guest-local";
+  const GB_KEYS = "yixiu-guest-keys";
   const NOTE_COLORS_G = ["#fff3a6", "#ffd3e8", "#cfe6f5", "#d4efd9", "#ffffff"];
   const STICKERS = {
     s813: { label: "813", svg: '<circle cx="50" cy="50" r="42" fill="#ff48b0"/><text x="50" y="60" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-weight="800" font-size="30" fill="#1c1a22">813</text>' },
@@ -296,7 +297,82 @@ window.Board = (() => {
   };
   let guest = [];
   let sentThisVisit = 0;
+  let remoteOK = false;
+  let editing = null;
+  let noteColor = NOTE_COLORS_G[0];
   const gbUrl = () => (D.links && D.links.guestbook) || "";
+  const shared = () => !!gbUrl() && remoteOK;
+  const readJSON = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v ?? d; } catch { return d; } };
+  const writeJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* 無痕模式存不了 */ } };
+  const myKeys = () => readJSON(GB_KEYS, {});
+  const localList = () => readJSON(GB_LOCAL, []);
+
+  /* 每一筆都有一把只有貼的人知道的鑰匙，存在這台裝置；拿著鑰匙才能修改或刪除 */
+  function newKey() {
+    const a = new Uint8Array(18);
+    crypto.getRandomValues(a);
+    return btoa(String.fromCharCode(...a)).replace(/[+/=]/g, (c) => ({ "+": "-", "/": "_", "=": "" }[c]));
+  }
+
+  async function api(body) {
+    const r = await fetch(gbUrl(), { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "沒有成功");
+    return j;
+  }
+
+  function statusIdle() {
+    $("gb-status").textContent = shared() ? "大家貼的都會同步顯示；維護者會檢查內容"
+      : gbUrl() ? "共享暫時連不上：你貼的東西先存在這台裝置" : "共享還沒開啟：你貼的東西目前只存在這台裝置";
+  }
+
+  async function loadGuest() {
+    remoteOK = false;
+    if (gbUrl()) {
+      try {
+        const r = await fetch(`${gbUrl()}?action=list`, { cache: "no-store" });
+        const j = await r.json();
+        if (!j.ok) throw new Error("list");
+        guest = Array.isArray(j.items) ? j.items : [];
+        remoteOK = true;
+      } catch {
+        guest = localList();
+      }
+    } else {
+      guest = localList();
+    }
+    statusIdle();
+    if (view === "wall") renderGuest();
+  }
+
+  async function addGuest(item) {
+    if (shared()) {
+      const key = newKey();
+      const j = await api({ action: "add", item: { ...item, key } });
+      writeJSON(GB_KEYS, { ...myKeys(), [j.item.id]: key });
+      return j.item;
+    }
+    const it = { ...item, id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` };
+    writeJSON(GB_LOCAL, [...localList(), it]);
+    writeJSON(GB_KEYS, { ...myKeys(), [it.id]: "local" });
+    return it;
+  }
+  async function updateGuest(id, patch) {
+    if (shared() && !String(id).startsWith("local-")) return (await api({ action: "update", id, key: myKeys()[id], item: patch })).item;
+    const list = localList();
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0) throw new Error("找不到這一筆");
+    list[i] = { ...list[i], ...patch };
+    writeJSON(GB_LOCAL, list);
+    return list[i];
+  }
+  async function deleteGuest(id) {
+    if (shared() && !String(id).startsWith("local-")) await api({ action: "delete", id, key: myKeys()[id] });
+    else writeJSON(GB_LOCAL, localList().filter((x) => x.id !== id));
+    const k = myKeys();
+    delete k[id];
+    writeJSON(GB_KEYS, k);
+  }
 
   function stickerSvg(id) {
     const ns = "http://www.w3.org/2000/svg";
@@ -307,15 +383,47 @@ window.Board = (() => {
     return svg;
   }
 
+  const smallBtn = (label, fn) => {
+    const b = h("button", { type: "button", class: "mine-btn" }, label);
+    b.addEventListener("pointerdown", (e) => e.stopPropagation());
+    b.addEventListener("click", (e) => { e.stopPropagation(); fn(b); });
+    return b;
+  };
+
   function guestEl(g) {
-    if (g.type === "sticker") {
-      const el = h("div", { class: "guest guest-sticker", style: `left:${g.x}px;top:${g.y}px;--rot:${g.rot || 0}deg`, title: g.name ? `${g.name} 貼的` : "有人貼的" }, stickerSvg(g.sticker));
-      return el;
-    }
+    const mine = !!myKeys()[g.id];
     const when = g.ts ? new Date(g.ts) : null;
-    return h("div", { class: "guest guest-note", style: `left:${g.x}px;top:${g.y}px;--rot:${g.rot || 0}deg;--note:${g.color || NOTE_COLORS_G[0]}` },
-      h("p", {}, g.text),
-      h("span", {}, `— ${g.name || "匿名"}${when && !isNaN(when) ? `・${when.getMonth() + 1}/${when.getDate()}` : ""}`));
+    const el = g.type === "sticker"
+      ? h("div", { class: "guest guest-sticker", style: `left:${g.x}px;top:${g.y}px;--rot:${g.rot || 0}deg`, title: g.name ? `${g.name} 貼的` : "有人貼的" }, stickerSvg(g.sticker))
+      : h("div", { class: "guest guest-note", style: `left:${g.x}px;top:${g.y}px;--rot:${g.rot || 0}deg;--note:${g.color || NOTE_COLORS_G[0]}` },
+        h("p", {}, g.text),
+        h("span", { class: "by" }, `— ${g.name || "匿名"}${when && !isNaN(when) ? `・${when.getMonth() + 1}/${when.getDate()}` : ""}`));
+    el.dataset.id = g.id;
+    if (mine) {
+      el.classList.add("mine");
+      el.setAttribute("tabindex", "0");
+      const bar = h("div", { class: "mine-bar" }, h("span", { class: "mine-tag" }, "你貼的"));
+      if (g.type === "note") bar.append(smallBtn("編輯", () => startEdit(g)));
+      bar.append(smallBtn("移動", () => startPlacing({ move: g })));
+      bar.append(smallBtn("刪除", async (b) => {
+        if (!b.dataset.sure) {
+          b.dataset.sure = "1";
+          b.textContent = "確定刪除？";
+          setTimeout(() => { b.dataset.sure = ""; b.textContent = "刪除"; }, 3000);
+          return;
+        }
+        try {
+          await deleteGuest(g.id);
+          guest = guest.filter((x) => x.id !== g.id);
+          el.remove();
+          $("gb-status").textContent = "已刪除";
+        } catch (err) {
+          $("gb-status").textContent = `沒有刪除成功：${err.message}`;
+        }
+      }));
+      el.append(bar);
+    }
+    return el;
   }
 
   function renderGuest() {
@@ -324,104 +432,106 @@ window.Board = (() => {
     for (const g of guest) world.append(guestEl(g));
   }
 
-  async function loadGuest() {
-    const url = gbUrl();
-    $("gb-status").textContent = url ? "大家的便利貼與貼圖會同步顯示" : "共享還沒開啟：你貼的東西目前只存在這台裝置";
-    if (url) {
-      try {
-        const r = await fetch(`${url}?action=list`, { cache: "no-store" });
-        const j = await r.json();
-        guest = Array.isArray(j.items) ? j.items : [];
-      } catch {
-        guest = [];
-        $("gb-status").textContent = "暫時讀不到大家的便利貼，晚點再試";
-      }
-    } else {
-      try { guest = JSON.parse(localStorage.getItem(GB_LOCAL) || "[]"); } catch { guest = []; }
-    }
-    if (view === "wall") renderGuest();
-  }
-
-  async function saveGuest(item) {
-    const url = gbUrl();
-    if (url) {
-      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "add", item }) });
-      const j = await r.json();
-      if (!j.ok) throw new Error(j.error || "沒有貼成功");
-      return j.item;
-    }
-    const local = (() => { try { return JSON.parse(localStorage.getItem(GB_LOCAL) || "[]"); } catch { return []; } })();
-    local.push(item);
-    try { localStorage.setItem(GB_LOCAL, JSON.stringify(local)); } catch { /* 存不了就算了 */ }
-    return item;
+  function setColor(c) {
+    noteColor = c;
+    $("gb-colors").querySelectorAll(".gb-color").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.c === c)));
   }
 
   function openPanel(kind) {
-    const panel = $("gb-panel");
-    panel.hidden = false;
+    $("gb-panel").hidden = false;
     $("gb-note-form").hidden = kind !== "note";
     $("gb-stickers").hidden = kind !== "sticker";
+    $("gb-submit").textContent = editing ? "儲存修改" : "選位置貼上";
     if (kind === "note") $("gb-text").focus();
   }
-  function closePanel() { $("gb-panel").hidden = true; }
+  function closePanel() { $("gb-panel").hidden = true; editing = null; }
+
+  function startEdit(g) {
+    editing = g;
+    $("gb-text").value = g.text || "";
+    $("gb-name").value = g.name || "";
+    setColor(g.color || NOTE_COLORS_G[0]);
+    openPanel("note");
+  }
 
   function startPlacing(item) {
-    if (sentThisVisit >= 12) { $("gb-status").textContent = "這次已經貼很多了，謝謝你"; return; }
+    if (!item.move && sentThisVisit >= 12) { $("gb-status").textContent = "這次已經貼很多了，謝謝你"; return; }
     wall.placing = item;
-    closePanel();
+    $("gb-panel").hidden = true;
     $("wall").classList.add("placing");
-    $("gb-status").textContent = "點牆上任一處貼上去（按 Esc 取消）";
+    $("gb-status").textContent = item.move ? "點牆上新的位置（按 Esc 取消）" : "點牆上任一處貼上去（按 Esc 取消）";
   }
   function stopPlacing() {
     wall.placing = null;
     $("wall").classList.remove("placing");
-    loadGuestStatus();
-  }
-  function loadGuestStatus() {
-    $("gb-status").textContent = gbUrl() ? "大家的便利貼與貼圖會同步顯示" : "共享還沒開啟：你貼的東西目前只存在這台裝置";
+    statusIdle();
   }
 
   async function placeGuest(e) {
     const r = $("wall").getBoundingClientRect();
-    const item = {
-      ...wall.placing,
-      x: Math.round((e.clientX - r.left - wall.x) / wall.s - (wall.placing.type === "sticker" ? 45 : 110)),
-      y: Math.round((e.clientY - r.top - wall.y) / wall.s - 40),
-      rot: Math.round((Math.random() - .5) * 10),
-      ts: new Date().toISOString(),
-    };
+    const p = wall.placing;
+    const isSticker = p.move ? p.move.type === "sticker" : p.type === "sticker";
+    const x = Math.round((e.clientX - r.left - wall.x) / wall.s - (isSticker ? 45 : 110));
+    const y = Math.round((e.clientY - r.top - wall.y) / wall.s - 40);
     stopPlacing();
-    const el = guestEl(item);
-    $("wall-world").append(el);
-    if (window.gsap) gsap.fromTo(el, { scale: 1.6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: .35, ease: "back.out(2)" });
+    if (p.move) {
+      try {
+        const saved = await updateGuest(p.move.id, { x, y });
+        Object.assign(p.move, saved || { x, y });
+        renderGuest();
+        $("gb-status").textContent = "移好了";
+      } catch (err) {
+        $("gb-status").textContent = `沒有移成功：${err.message}`;
+      }
+      return;
+    }
+    const item = { ...p, x, y, rot: Math.round((Math.random() - .5) * 10), ts: new Date().toISOString() };
+    const temp = guestEl(item);
+    $("wall-world").append(temp);
+    if (window.gsap) gsap.fromTo(temp, { scale: 1.6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: .35, ease: "back.out(2)" });
+    $("gb-status").textContent = "貼上去中…";
     try {
-      const saved = await saveGuest(item);
-      guest.push(saved || item);
+      const saved = await addGuest(item);
+      guest.push(saved);
       sentThisVisit++;
-      $("gb-status").textContent = gbUrl() ? "貼好了，大家都看得到" : "貼好了（目前只存在這台裝置）";
+      temp.replaceWith(guestEl(saved));
+      $("gb-status").textContent = shared() ? "貼好了，大家都看得到。之後可以在這台裝置上修改或刪除" : "貼好了（目前只存在這台裝置）";
     } catch (err) {
-      el.remove();
+      temp.remove();
       $("gb-status").textContent = `沒有貼成功：${err.message}。請稍後再試。`;
     }
   }
 
   function bindGuest() {
-    $("gb-add-note").addEventListener("click", () => openPanel("note"));
-    $("gb-add-sticker").addEventListener("click", () => openPanel("sticker"));
+    $("gb-add-note").addEventListener("click", () => { editing = null; $("gb-text").value = ""; openPanel("note"); });
+    $("gb-add-sticker").addEventListener("click", () => { editing = null; openPanel("sticker"); });
     $("gb-cancel").addEventListener("click", closePanel);
     $("gb-cancel-2").addEventListener("click", closePanel);
-    const colors = $("gb-colors");
-    let color = NOTE_COLORS_G[0];
-    colors.replaceChildren(...NOTE_COLORS_G.map((c, i) => {
+    $("gb-colors").replaceChildren(...NOTE_COLORS_G.map((c, i) => {
       const b = h("button", { class: "gb-color", type: "button", style: `--c:${c}`, "aria-label": `便利貼顏色 ${i + 1}`, "aria-pressed": String(i === 0) });
-      b.addEventListener("click", () => { color = c; colors.querySelectorAll(".gb-color").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); });
+      b.dataset.c = c;
+      b.addEventListener("click", () => setColor(c));
       return b;
     }));
-    $("gb-note-form").addEventListener("submit", (e) => {
+    $("gb-note-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = $("gb-text").value.trim();
       if (!text) { $("gb-text").focus(); return; }
-      startPlacing({ type: "note", text, name: $("gb-name").value.trim(), color });
+      const name = $("gb-name").value.trim();
+      if (editing) {
+        const g = editing;
+        closePanel();
+        try {
+          const saved = await updateGuest(g.id, { text, name, color: noteColor });
+          Object.assign(g, saved || { text, name, color: noteColor });
+          renderGuest();
+          $("gb-status").textContent = "改好了";
+        } catch (err) {
+          $("gb-status").textContent = `沒有改成功：${err.message}`;
+        }
+        return;
+      }
+      startPlacing({ type: "note", text, name, color: noteColor });
       $("gb-text").value = "";
     });
     $("gb-stickers-list").replaceChildren(...Object.entries(STICKERS).map(([id, st]) => {

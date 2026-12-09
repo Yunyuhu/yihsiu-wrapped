@@ -429,7 +429,9 @@ a { color: inherit; }
 
 /* 成就卡：點了翻面 */
 .badges { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.badge { position: relative; min-width: 0; min-height: 84px; perspective: 800px; }
+/* 正反兩面疊在同一格，卡片高度取兩面裡比較高的那一面，翻過去不會溢出 */
+.badge { position: relative; min-width: 0; min-height: 84px; perspective: 800px; display: grid; }
+.badge-face { grid-area: 1 / 1; }
 .badge-face {
   height: 100%;
   background: var(--paper);
@@ -447,7 +449,7 @@ a { color: inherit; }
 }
 .badge-face b { font-size: clamp(.95rem, 3vw, 1.15rem); line-height: 1.3; }
 .badge-face span { font: 400 .75rem/1.45 var(--font-mono); color: var(--ink-soft); }
-.badge-back { position: absolute; inset: 0; transform: rotateY(180deg); background: var(--note-yellow); }
+.badge-back { transform: rotateY(180deg); background: var(--note-yellow); }
 .badge-back span { font: 400 clamp(.82rem, 2.6vw, .95rem)/1.5 var(--font-hand); color: var(--ink); }
 .badge.flipped .badge-face { transform: rotateY(180deg); }
 .badge.flipped .badge-back { transform: rotateY(360deg); }
@@ -540,19 +542,37 @@ a { color: inherit; }
   .avatar { width: 40px; height: 66px; bottom: calc(env(safe-area-inset-bottom, 0px) + 72px); }
 }
 
-/* 2017：政大校門與研究大樓 */
-.campus { position: absolute; z-index: 1; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 70px); width: min(520px, 58vw); height: auto; pointer-events: none; }
-.campus .ground { stroke: var(--paper); stroke-width: 3; }
-.campus .bldg { fill: var(--paper); stroke: var(--ink); stroke-width: 3; }
-.campus .bldg-top { fill: var(--ink); }
-.campus .win { fill: #cfe6f5; stroke: var(--ink); stroke-width: 2; }
-.campus .bldg-name { font: 900 18px var(--font-display); fill: var(--ink); }
-.campus .w813-label { font: 800 15px var(--font-num); fill: var(--pink); opacity: 0; }
-.campus .pillar { fill: var(--paper); stroke: var(--ink); stroke-width: 3; }
-.campus .lintel { fill: var(--ink); }
-.campus .gate-name { font: 900 20px var(--font-display); fill: var(--paper); letter-spacing: .12em; }
-.campus .tree { fill: var(--green, #00a95c); stroke: var(--ink); stroke-width: 2; }
-.campus .trunk { fill: #8a5a2b; }
+/* 2017：政大正門與研究大樓（依實景簡化） */
+.campus { position: absolute; z-index: 1; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(env(safe-area-inset-bottom, 0px) + 60px); height: min(42vh, 360px); width: auto; max-width: 56vw; pointer-events: none; }
+.campus .hill { fill: #2f7d4a; opacity: .55; }
+.campus .tower { fill: #ece6da; stroke: var(--ink); stroke-width: 2; }
+.campus .trim { fill: #8b4a4a; }
+.campus .slit { fill: #565a62; }
+.campus .wing { fill: #ddd2c2; stroke: var(--ink); stroke-width: 2; }
+.campus .main { fill: #f4f2ed; stroke: var(--ink); stroke-width: 2.5; }
+.campus .main-top { fill: #ece9e2; stroke: var(--ink); stroke-width: 2; }
+.campus .ledge { fill: #c9c4ba; stroke: var(--ink); stroke-width: 1.5; }
+.campus .win { fill: #4b5662; stroke: var(--ink); stroke-width: 1; }
+.campus .win-panel { fill: #d7a27e; stroke: var(--ink); stroke-width: 1; }
+.campus .bldg-name text { font: 900 20px var(--font-display); fill: #3a3a3e; text-anchor: middle; }
+.campus .w813-label { font: 800 14px var(--font-num); fill: var(--yellow); opacity: 0; }
+.campus .tree { fill: #3f9a45; stroke: var(--ink); stroke-width: 2; }
+.campus .tree.t2 { fill: #2f8a3d; }
+.campus .shrub { fill: #2a6e36; stroke: var(--ink); stroke-width: 1.5; }
+.campus .pole { fill: #8a8f96; }
+.campus .signal { fill: #1f8a4c; stroke: var(--ink); stroke-width: 1.5; }
+.campus .obelisk { fill: #7b2d2d; stroke: var(--ink); stroke-width: 2.5; }
+.campus .obelisk-base { fill: #642323; stroke: var(--ink); stroke-width: 2; }
+.campus .emblem { fill: #1f4f9a; stroke: #fbfaf6; stroke-width: 2.5; }
+.campus .plum circle { fill: #fbfaf6; }
+.campus .gold text { font: 900 17px var(--font-display); fill: #e8c35a; text-anchor: middle; }
+.campus .roof { fill: #a9a59d; stroke: var(--ink); stroke-width: 2; }
+.campus .brick { fill: #c35a3e; stroke: var(--ink); stroke-width: 2; }
+.campus .bwin { fill: #7a3424; }
+.campus .door { fill: #3a2a26; }
+.campus .walk { fill: #e5ded0; }
+.campus .curb { fill: #d0392b; }
+.campus .road { fill: #6b6b72; }
 
 /* 互動回饋：漣漪、視差 */
 .ripple {
@@ -973,7 +993,32 @@ a { color: inherit; }
 .guest-note { width: 220px; background: var(--note); padding: 20px 16px 12px; box-shadow: 0 2px 0 rgba(0, 0, 0, .18), 0 6px 14px rgba(0, 0, 0, .12); }
 .guest-note::before { content: ""; position: absolute; top: -10px; left: 50%; width: 70px; height: 20px; margin-left: -35px; background: rgba(255, 72, 176, .55); transform: rotate(-3deg); }
 .guest-note p { margin: 0 0 8px; font: 400 1.05rem/1.55 var(--font-hand); overflow-wrap: anywhere; }
-.guest-note span { font: 400 .72rem var(--font-mono); color: var(--ink-soft); }
+.guest-note .by { font: 400 .72rem var(--font-mono); color: var(--ink-soft); }
+.gb-hint { margin: 0; font-size: .78rem; line-height: 1.5; color: var(--ink-soft); }
+/* 自己貼的：多一排修改、移動、刪除 */
+.guest.mine { outline: 2px dashed rgba(28, 26, 34, .45); outline-offset: 4px; }
+.mine-bar {
+  position: absolute;
+  left: 50%;
+  top: calc(100% + 8px);
+  transform: translateX(-50%) rotate(calc(var(--rot, 0deg) * -1));
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease;
+}
+.guest.mine:hover .mine-bar, .guest.mine:focus-within .mine-bar, .guest.mine:focus .mine-bar { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .guest.mine .mine-bar { opacity: 1; pointer-events: auto; } }
+.mine-tag { font: 500 .7rem var(--font-mono); padding: 0 6px; color: rgba(251, 250, 246, .7); }
+.mine-btn { min-height: 30px; padding: 0 10px; border: 0; border-radius: 999px; background: rgba(251, 250, 246, .12); color: var(--paper); font: 600 .78rem var(--font-display); cursor: pointer; }
+.mine-btn:hover { background: var(--pink); color: var(--ink); }
 
 /* 時間軸：依年代排列 */
 .timeline { display: flex; flex-direction: row; overflow-x: auto; padding: 32px var(--gutter-r) 48px var(--gutter-l); scroll-snap-type: x proximity; align-items: flex-start; overscroll-behavior-x: contain; }

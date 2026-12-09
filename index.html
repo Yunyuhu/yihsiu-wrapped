@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=IBM+Plex+Mono:wght@400;500&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="css/style.css?v=04b6a82eaf">
+<link rel="stylesheet" href="css/style.css?v=138ff265e4">
 </head>
 <body>
 
@@ -113,13 +113,14 @@
         <label for="gb-name">署名（可以不填）</label>
         <input id="gb-name" maxlength="20" autocomplete="nickname">
         <div class="gb-colors" id="gb-colors" role="group" aria-label="便利貼顏色"></div>
+        <p class="gb-hint">貼上去之後大家都看得到。維護者會檢查內容，不適當的會被移除；之後也可以在這台裝置上修改或刪除自己貼的。</p>
         <div class="gb-row">
           <button class="btn btn-paper btn-small" id="gb-cancel" type="button">取消</button>
-          <button class="btn btn-ink btn-small" type="submit">選位置貼上</button>
+          <button class="btn btn-ink btn-small" id="gb-submit" type="submit">選位置貼上</button>
         </div>
       </form>
       <div class="gb-stickers" id="gb-stickers" hidden>
-        <p>選一個貼圖，再點牆上貼上去</p>
+        <p>選一個貼圖，再點牆上貼上去。維護者會檢查內容；之後可以在這台裝置上移動或刪除。</p>
         <div class="gb-stickers-list" id="gb-stickers-list"></div>
         <div class="gb-row"><button class="btn btn-paper btn-small" id="gb-cancel-2" type="button">取消</button></div>
       </div>
@@ -142,11 +143,11 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="js/loader.js?v=04b6a82eaf"></script>
-<script src="js/techbg.js?v=04b6a82eaf"></script>
-<script src="js/story.js?v=04b6a82eaf"></script>
-<script src="js/board.js?v=04b6a82eaf"></script>
-<script src="js/room.js?v=04b6a82eaf"></script>
-<script src="js/app.js?v=04b6a82eaf"></script>
+<script src="js/loader.js?v=138ff265e4"></script>
+<script src="js/techbg.js?v=138ff265e4"></script>
+<script src="js/story.js?v=138ff265e4"></script>
+<script src="js/board.js?v=138ff265e4"></script>
+<script src="js/room.js?v=138ff265e4"></script>
+<script src="js/app.js?v=138ff265e4"></script>
 </body>
 </html>
