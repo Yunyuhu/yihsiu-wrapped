@@ -256,33 +256,43 @@ window.Story = (() => {
       ];
     }});
 
-    // 最常開的課：三門並列第一（彩蛋：點「人機互動設計」）
-    list.push({ bg: C.teal, fg: C.paper, tech: "cursor", mark: "HCI", build(card, inner) {
-      const max = Math.max(...F.top_courses.map((c) => c[1]));
-      const tied = F.top_courses.filter((c) => c[1] === max).length;
-      let rank = 0;
-      const rows = F.top_courses.map(([name, n], i) => {
-        if (i === 0 || n !== F.top_courses[i - 1][1]) rank = i + 1;
-        const label = h("span", { class: "course-name" }, name);
-        return h("li", {}, h("span", { class: "n" }, rank), label, h("span", { class: "v" }, `${n} 學期`),
-          h("span", { class: "bar", style: `width:${(n / max) * 100}%` }));
+    // 最常開的課：每門課是一台科技裝置，點了會動（彩蛋：點「人機互動設計」那支手機）
+    list.push({ id: "courses", bg: C.teal, fg: C.paper, tech: "cursor", mark: "HCI", build(card, inner) {
+      const top = F.top_courses.slice(0, 5);
+      const tiles = top.map(([name, n]) => {
+        const kind = deviceKind(name);
+        const num = h("b", { class: "dv-n" }, n);
+        const tile = h("figure", { class: `device dv-${kind}` },
+          h("div", { class: "dv-art" }), h("figcaption", {}, h("span", { class: "dv-count" }, num, h("small", {}, "學期")), h("span", { class: "dv-name" }, name)));
+        tile.querySelector(".dv-art").innerHTML = deviceSVG(kind);
+        tile._num = num;
+        tile._n = n;
+        tappable(tile, () => {
+          runDevice(tile, kind);
+          if (kind === "phone") {
+            gsap.fromTo(stamp, { autoAlpha: 0, scale: 3, rotate: -30 }, { autoAlpha: 1, scale: 1, rotate: -8, duration: .45, ease: "back.out(2)" });
+            if (E.intuitive) egg("intuitive", "人機互動第一課", `「${sentenceOf(E.intuitive.name, E.intuitive.text)}」— ${E.intuitive.name}`);
+          }
+        }, `${name}，開過 ${n} 個學期。點一下讓裝置動起來`);
+        return tile;
       });
-      const ol = h("ol", { class: "rank" }, rows);
-      const title = h("h2", { class: "card-title" }, tied > 1 ? `${tied} 門課並列第一` : F.top_courses[0][0]);
-      const stamp = h("span", { class: "stamp", "aria-hidden": "true" }, "不能說「很直覺」");
+      const [n1, v1] = top[0] || ["", 0];
       const kicker = h("p", { class: "card-kicker" }, "您最常開的課（依開過幾個學期）");
-      inner.append(kicker, title, ol, stamp);
-      hide(title, rows, stamp);
-      const hci = rows.find((r) => r.querySelector(".course-name").textContent === "人機互動設計");
-      if (hci) tappable(hci.querySelector(".course-name"), () => {
-        gsap.fromTo(stamp, { autoAlpha: 0, scale: 3, rotate: -30 }, { autoAlpha: 1, scale: 1, rotate: -8, duration: .45, ease: "back.out(2)" });
-        if (E.intuitive) egg("intuitive", "人機互動第一課", `「${sentenceOf(E.intuitive.name, E.intuitive.text)}」— ${E.intuitive.name}`);
-      }, "人機互動設計");
-      const top = rows.slice(0, tied);
+      const title = h("h2", { class: "card-title" }, `第一名是「${n1}」，${v1} 個學期`);
+      const grid = h("div", { class: "devices" }, tiles);
+      const note = h("p", { class: "card-small" }, "每門課都是一台裝置，點點看");
+      const stamp = h("span", { class: "stamp", "aria-hidden": "true" }, "不能說「很直覺」");
+      inner.append(kicker, title, grid, note, stamp);
+      hide(kicker, title, tiles, note, stamp);
       return [
-        () => reveal(kicker),
-        () => reveal(rows.slice(tied).reverse(), { stagger: .2 }),
-        () => tl().fromTo([...top, title], { autoAlpha: 0, scale: .8 }, { autoAlpha: 1, scale: 1, duration: .5, stagger: .12, ease: "back.out(2)" }),
+        () => reveal([kicker, title]),
+        () => {
+          const t = tl().fromTo(tiles, { autoAlpha: 0, y: 40, rotate: () => gsap.utils.random(-8, 8) },
+            { autoAlpha: 1, y: 0, rotate: 0, duration: .5, stagger: .14, ease: "back.out(1.8)" });
+          tiles.forEach((tile, i) => t.add(countUp(tile._num, tile._n, .8), i * .14 + .2));
+          t.call(() => runDevice(tiles[0], deviceKind(n1)), null, "+=.1").add(reveal(note), "<");
+          return t;
+        },
       ];
     }});
 
@@ -694,35 +704,174 @@ window.Story = (() => {
   }
 
 
-  /* ---------- 宜秀老師小人：沿著畫面下方，從第一頁走到最後一頁，每個場景換一種載體 ---------- */
+  /* ---------- 課程＝科技裝置 ---------- */
+  function deviceKind(name) {
+    if (/創意/.test(name)) return "printer";
+    if (/互動/.test(name)) return "phone";
+    if (/理論/.test(name)) return "reader";
+    if (/統計|實驗/.test(name)) return "scope";
+    if (/人工智慧|AI/i.test(name)) return "robot";
+    return "scope";
+  }
+  function deviceSVG(kind) {
+    const S = 'stroke="#1c1a22" stroke-width="2.5" stroke-linejoin="round"';
+    if (kind === "printer") {
+      const w = [30, 36, 38, 34, 26, 22, 28];
+      const layers = w.map((ww, i) => `<rect class="layer" style="--i:${i}" x="${60 - ww / 2}" y="${84 - i * 6}" width="${ww}" height="6" rx="2" fill="${i % 2 ? "#ffe800" : "#ff6c2f"}" stroke="#1c1a22" stroke-width="1.5"/>`).join("");
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect x="12" y="10" width="96" height="100" rx="8" fill="#fbfaf6" ${S}/>
+        <rect x="20" y="20" width="80" height="7" rx="3" fill="#1c1a22"/>
+        <rect x="20" y="92" width="80" height="8" rx="2" fill="#1c1a22"/>
+        ${layers}
+        <g class="dv-head"><rect x="49" y="27" width="22" height="13" rx="3" fill="#ff48b0" ${S}/><path d="M57 40 h6 l-3 6z" fill="#1c1a22"/></g>
+      </svg>`;
+    }
+    if (kind === "phone") {
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect x="34" y="6" width="52" height="108" rx="10" fill="#1c1a22"/>
+        <rect x="39" y="15" width="42" height="88" rx="4" fill="#fbfaf6"/>
+        <g class="dv-feed">
+          <rect x="44" y="21" width="32" height="7" rx="3.5" fill="#0078bf"/>
+          <rect x="44" y="33" width="32" height="18" rx="3" fill="#ffe800" stroke="#1c1a22" stroke-width="1.5"/>
+          <rect x="44" y="55" width="32" height="18" rx="3" fill="#d4efd9" stroke="#1c1a22" stroke-width="1.5"/>
+          <rect x="44" y="77" width="32" height="18" rx="3" fill="#ffd3e8" stroke="#1c1a22" stroke-width="1.5"/>
+        </g>
+        <rect class="dv-btn" x="48" y="86" width="24" height="10" rx="5" fill="#ff48b0" stroke="#1c1a22" stroke-width="1.5"/>
+        <circle class="dv-tap" cx="60" cy="91" r="6" fill="none" stroke="#1c1a22" stroke-width="2"/>
+        <rect x="54" y="9" width="12" height="3" rx="1.5" fill="#3a3640"/>
+      </svg>`;
+    }
+    if (kind === "reader") {
+      const lines = Array.from({ length: 8 }, (_, i) => `<rect x="34" y="${26 + i * 8}" width="${i % 3 === 2 ? 34 : 52}" height="3" rx="1.5" fill="#9a97a0"/>`).join("");
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <rect x="20" y="8" width="80" height="104" rx="8" fill="#3a3640" ${S}/>
+        <rect x="27" y="16" width="66" height="82" rx="2" fill="#ece8dc"/>
+        ${lines}
+        <rect class="dv-page" x="27" y="16" width="66" height="82" rx="2" fill="#f7f4ea" stroke="#c9c4b5" stroke-width="1"/>
+        <text class="dv-pg" x="60" y="107" text-anchor="middle" font-size="8" font-family="IBM Plex Mono, monospace" fill="#fbfaf6">p.1</text>
+      </svg>`;
+    }
+    if (kind === "robot") {
+      return `<svg viewBox="0 0 120 120" aria-hidden="true">
+        <line x1="60" y1="12" x2="60" y2="26" stroke="#1c1a22" stroke-width="2.5"/>
+        <circle class="dv-led" cx="60" cy="10" r="5" fill="#ff48b0" stroke="#1c1a22" stroke-width="2"/>
+        <rect x="30" y="26" width="60" height="44" rx="13" fill="#fbfaf6" ${S}/>
+        <rect x="38" y="35" width="44" height="22" rx="8" fill="#1c1a22"/>
+        <g class="dv-eyes"><circle cx="50" cy="46" r="4.5" fill="#00a95c"/><circle cx="70" cy="46" r="4.5" fill="#00a95c"/></g>
+        <rect x="36" y="74" width="48" height="32" rx="7" fill="#0078bf" ${S}/>
+        <circle cx="50" cy="90" r="3" fill="#ffe800"/><circle cx="60" cy="90" r="3" fill="#ff6c2f"/><circle cx="70" cy="90" r="3" fill="#ff48b0"/>
+        <rect x="22" y="78" width="10" height="22" rx="5" fill="#fbfaf6" ${S}/>
+        <rect class="dv-arm" x="88" y="78" width="10" height="22" rx="5" fill="#fbfaf6" ${S}/>
+        <g class="dv-think"><circle cx="100" cy="24" r="13" fill="#ffe800" ${S}/><text x="100" y="29" text-anchor="middle" font-size="15" font-weight="800" fill="#1c1a22">!</text></g>
+      </svg>`;
+    }
+    // scope：實驗與統計（螢幕上的長條圖慢慢變成常態分布）
+    const H = [.12, .25, .45, .72, .95, .72, .45, .25, .12];
+    const bars = H.map((hh, i) => `<rect class="dv-bar" style="--i:${i};--h:${hh};--r:${(.2 + ((i * 37) % 7) / 9).toFixed(2)}" x="${22 + i * 8.6}" y="22" width="6.6" height="46" fill="#ffe800"/>`).join("");
+    return `<svg viewBox="0 0 120 120" aria-hidden="true">
+      <rect x="10" y="12" width="100" height="70" rx="6" fill="#1c1a22"/>
+      <rect x="16" y="18" width="88" height="56" rx="2" fill="#123640"/>
+      ${bars}
+      <path class="dv-curve" d="M20 66 C36 66 42 22 60 22 C78 22 84 66 100 66" fill="none" stroke="#ff48b0" stroke-width="2.5"/>
+      <text class="dv-p" x="100" y="31" text-anchor="end" font-size="8" font-family="IBM Plex Mono, monospace" fill="#fbfaf6">p&lt;.05</text>
+      <rect x="54" y="82" width="12" height="14" fill="#1c1a22"/><rect x="38" y="96" width="44" height="7" rx="3.5" fill="#1c1a22"/>
+    </svg>`;
+  }
+  function runDevice(tile, kind) {
+    if (!tile) return;
+    tile.classList.remove("on");
+    void tile.offsetWidth;   // 讓動畫可以重播
+    tile.classList.add("on");
+    if (kind === "reader") {
+      const pg = tile.querySelector(".dv-pg");
+      const o = { v: 1 };
+      gsap.to(o, { v: (D.copy.facts && D.copy.facts.pages_per_week) || 80, duration: 1.8, ease: "power1.inOut", onUpdate: () => { pg.textContent = `p.${Math.round(o.v)}`; } });
+    }
+  }
+
+  /* ---------- 宜秀老師小人：Q 版大頭，眼睛跟著游標、會眨眼，換頁時一路跳過去；點他會說一句同學記下的話 ---------- */
   const AV_STYLE = {
     constellation: ["flat"], circuit: ["line"], browser: ["line"], cursor: ["flat"], scan: ["flat", "book"],
     grid3d: ["wire", "headset"], viewfinder: ["flat", "box"], pixels: ["pixel"], audio: ["flat", "mic"],
   };
   const PIXEL = [
-    "....HHHH....", "...HHHHHH...", "...SSSSSS...", "...GGSGGS...", "...SSSSSS...", "....SSSS....",
-    "..BBBBBBBB..", ".SBBBBBBBBS.", ".SBBBBBBBBS.", ".SBBBBBBBBS.", "...BBBBBB...",
-    "...PP..PP...", "...PP..PP...", "...PP..PP...", "..KKK..KKK..",
+    "....HHHHHH....", "..HHHHHHHHHH..", ".HHHHHHHHHHHH.", ".HSSSSSSSSSSH.",
+    "SSGGGGSSGGGGSS", "SSGWEGGGGWEGSS", "SSGGGGSSGGGGSS", ".SSRSSSSSSRSS.", ".SSSSSMMSSSSS.", "..SSSSSSSSSS..",
+    "...BBBBBBBB...", "..BBBBBBBBBB..", ".SBBBBBBBBBBS.", ".SBBBBBBBBBBS.", "..BBBBBBBBBB..",
+    "...PPP..PPP...", "...PPP..PPP...", "..KKKK..KKKK..",
   ];
-  const PIXEL_C = { H: "#a7a3a9", S: "#f2c9a5", G: "#1c1a22", B: "#0078bf", P: "#1c1a22", K: "#3a3640" };
+  const PIXEL_C = { H: "#9a97a0", S: "#f0c39d", G: "#1c1a22", W: "#ffffff", E: "#1c1a22", R: "#ff9fb8", M: "#8a3d3d", B: "#8fc1ea", P: "#3a3640", K: "#1c1a22" };
   function avatarMarkup() {
-    const px = PIXEL.flatMap((row, y) => [...row].map((c, x) => (PIXEL_C[c] ? `<rect x="${x * 5}" y="${y * 6.4}" width="5" height="6.4" fill="${PIXEL_C[c]}"/>` : ""))).join("");
+    const px = PIXEL.flatMap((row, y) => [...row].map((c, x) => (PIXEL_C[c] ? `<rect x="${x * 5}" y="${y * 6}" width="5" height="6" fill="${PIXEL_C[c]}"/>` : ""))).join("");
     return `
-      <svg class="av-svg" viewBox="0 0 60 100" aria-hidden="true">
-        <g class="arm arm-b"><rect x="15" y="33" width="6" height="24" rx="3" class="skin"/></g>
-        <g class="leg leg-b"><rect x="23" y="58" width="7" height="30" rx="3.5" class="pants"/><rect x="21" y="85" width="12" height="6" rx="3" class="shoe"/></g>
-        <g class="leg leg-f"><rect x="30" y="58" width="7" height="30" rx="3.5" class="pants"/><rect x="29" y="85" width="12" height="6" rx="3" class="shoe"/></g>
-        <rect x="18" y="30" width="24" height="32" rx="7" class="shirt"/>
-        <g class="arm arm-f"><rect x="39" y="33" width="6" height="24" rx="3" class="skin"/></g>
-        <circle cx="30" cy="18" r="11" class="skin"/>
-        <path d="M19 18 C18 5 42 5 41 18 C38 11 23 11 19 18Z" class="hair"/>
-        <g class="glasses"><circle cx="26" cy="19" r="3.6"/><circle cx="35" cy="19" r="3.6"/><path d="M29.6 19 h1.8"/></g>
-        <g class="prop headset"><rect x="17" y="12" width="27" height="11" rx="4"/><path d="M17 17 h-3 M44 17 h3"/></g>
-        <g class="prop mic"><rect x="45" y="38" width="4" height="16" rx="2"/><circle cx="47" cy="36" r="4.5"/></g>
-        <g class="prop book"><rect x="38" y="38" width="16" height="20" rx="1.5"/><path d="M46 38 v20"/></g>
-      </svg>
-      <svg class="av-pixel" viewBox="0 0 60 96" aria-hidden="true" shape-rendering="crispEdges">${px}</svg>
+      <span class="av-shadow"></span>
+      <span class="av-body">
+        <svg class="av-svg" viewBox="0 0 80 112" aria-hidden="true">
+          <g class="leg leg-b"><rect x="31" y="84" width="8" height="15" rx="4" class="pants"/><ellipse cx="34" cy="101" rx="7" ry="4" class="shoe"/></g>
+          <g class="leg leg-f"><rect x="41" y="84" width="8" height="15" rx="4" class="pants"/><ellipse cx="46" cy="101" rx="7" ry="4" class="shoe"/></g>
+          <g class="arm arm-b"><rect x="19" y="62" width="8" height="19" rx="4" class="shirt"/><circle cx="23" cy="83" r="4" class="skin"/></g>
+          <path class="shirt" d="M27 59 h26 a6 6 0 0 1 6 6 v19 a4 4 0 0 1 -4 4 h-30 a4 4 0 0 1 -4 -4 v-19 a6 6 0 0 1 6 -6z"/>
+          <path class="collar" d="M34 59 l6 7 l6 -7"/>
+          <g class="arm arm-f"><rect x="53" y="62" width="8" height="19" rx="4" class="shirt"/><circle cx="57" cy="83" r="4" class="skin"/></g>
+          <g class="head">
+            <ellipse cx="17.5" cy="37" rx="4" ry="5" class="skin"/><ellipse cx="62.5" cy="37" rx="4" ry="5" class="skin"/>
+            <circle cx="40" cy="34" r="23" class="skin"/>
+            <path class="hair" d="M17 35 C14 13 29 7 40 7 C53 7 67 13 63 35 C61 27 57 22 51 19 C45 24 32 25 24 21 C20 25 18 30 17 35Z"/>
+            <path class="hair-hi" d="M31 12 C36 10 45 10 50 12.5"/>
+            <path class="brow" d="M27 28.5 h8 M45 28.5 h8"/>
+            <g class="eyes"><ellipse class="eye" cx="31" cy="38" rx="2.6" ry="3.1"/><ellipse class="eye" cx="49" cy="38" rx="2.6" ry="3.1"/></g>
+            <g class="glasses"><rect x="23.5" y="31.5" width="15" height="13" rx="5"/><rect x="41.5" y="31.5" width="15" height="13" rx="5"/><path d="M38.5 37 h3 M23.5 36 l-5 -1.5 M56.5 36 l5 -1.5"/></g>
+            <ellipse class="blush" cx="25.5" cy="48.5" rx="4" ry="2.2"/><ellipse class="blush" cx="54.5" cy="48.5" rx="4" ry="2.2"/>
+            <path class="mouth" d="M36 50.5 q4 4 8 0"/>
+            <ellipse class="mouth-o" cx="40" cy="52" rx="3" ry="3.6"/>
+          </g>
+          <g class="prop headset"><rect x="18" y="28" width="44" height="19" rx="7"/><path d="M18 36 h-5 M62 36 h5"/><path class="lens-glow" d="M26 37 h28"/></g>
+          <g class="prop mic"><rect x="56" y="68" width="5" height="16" rx="2.5"/><circle cx="58.5" cy="65" r="5.5"/></g>
+          <g class="prop book"><rect x="50" y="66" width="21" height="25" rx="2"/><path d="M60.5 66 v25"/></g>
+        </svg>
+        <svg class="av-pixel" viewBox="0 0 70 108" aria-hidden="true" shape-rendering="crispEdges">${px}</svg>
+      </span>
+      <span class="av-say" hidden></span>
       <span class="av-tag">宜秀老師 99%</span>`;
+  }
+
+  let avX = -80, sayIdx = 0, sayTimer = null;
+  function avatarLines() {
+    return (D.copy.golden_quotes || []).filter((q) => msgOf(q.name)).map((q) => q.text);
+  }
+  function say(text, ms = 2800) {
+    const av = $("avatar");
+    if (!av || !text) return;
+    const b = av.querySelector(".av-say");
+    b.textContent = text;
+    b.hidden = false;
+    av.classList.toggle("say-left", avX > $("story").clientWidth / 2);
+    av.classList.add("talking");
+    gsap.fromTo(b, { autoAlpha: 0, y: 8, scale: .9 }, { autoAlpha: 1, y: 0, scale: 1, duration: .3, ease: "back.out(2)" });
+    clearTimeout(sayTimer);
+    sayTimer = setTimeout(() => { b.hidden = true; av.classList.remove("talking"); }, ms);
+  }
+  function pokeAvatar() {
+    const av = $("avatar");
+    if (!av) return;
+    const body = av.querySelector(".av-body");
+    const lines = avatarLines();
+    if (lines.length) say(`「${lines[sayIdx++ % lines.length]}」`);
+    if (reduced) return;
+    gsap.timeline({ overwrite: true })
+      .to(body, { y: -34, rotation: 360 * (Math.random() < .5 ? 1 : -1), duration: .45, ease: "power2.out" })
+      .to(body, { y: 0, duration: .32, ease: "bounce.out" })
+      .set(body, { rotation: 0 });
+  }
+  function lookAt(cx, cy) {
+    const av = $("avatar");
+    if (!av) return;
+    const r = av.getBoundingClientRect();
+    const dx = cx - (r.left + r.width / 2), dy = cy - (r.top + r.height * .3);
+    const d = Math.hypot(dx, dy) || 1;
+    const face = parseFloat(av.style.getPropertyValue("--face")) || 1;
+    av.style.setProperty("--ex", ((dx / d) * 2.2 * face).toFixed(2));
+    av.style.setProperty("--ey", ((dy / d) * 1.8).toFixed(2));
   }
   function moveAvatar(i, dir, def) {
     const av = $("avatar");
@@ -733,9 +882,22 @@ window.Story = (() => {
     const W = $("story").clientWidth;
     const x = 16 + (W - 96) * (slides.length > 1 ? i / (slides.length - 1) : 0);
     av.style.setProperty("--face", dir < 0 ? -1 : 1);
+    av.querySelector(".av-say").hidden = true;
+    const from = avX;
+    avX = x;
     if (reduced) { gsap.set(av, { x }); return; }
+    // 一路跳過去：距離越遠跳越多下，落地時壓扁一下
+    const body = av.querySelector(".av-body");
+    const hops = Math.max(2, Math.min(5, Math.round(Math.abs(x - from) / 110)));
     av.classList.add("walking");
-    gsap.to(av, { x, duration: .95, ease: "power1.inOut", overwrite: true, onComplete: () => av.classList.remove("walking") });
+    gsap.to(av, { x, duration: hops * .3, ease: "none", overwrite: true, onComplete: () => av.classList.remove("walking") });
+    const tl = gsap.timeline({ overwrite: true });
+    for (let k = 0; k < hops; k++) {
+      tl.to(body, { y: -20, scaleY: 1.06, scaleX: .95, duration: .15, ease: "power2.out" })
+        .to(body, { y: 0, scaleY: 1, scaleX: 1, duration: .15, ease: "power2.in" });
+    }
+    tl.to(body, { scaleY: .86, scaleX: 1.12, duration: .08, ease: "power1.out" })
+      .to(body, { scaleY: 1, scaleX: 1, duration: .3, ease: "elastic.out(1.2, .4)" });
   }
 
   /* ---------- 換頁 ---------- */
@@ -775,6 +937,7 @@ window.Story = (() => {
     py = (e.clientY / innerHeight - .5) * 2;
     const card = $("story-stage").lastElementChild;
     if (card) gsap.to(card, { "--px": px * 24, "--py": py * 24, duration: .8, ease: "power3.out", overwrite: "auto" });
+    lookAt(e.clientX, e.clientY);
   }
 
   function updateNav() {
@@ -870,7 +1033,7 @@ window.Story = (() => {
   function onKey(e) {
     if (!running || e.metaKey || e.ctrlKey || e.altKey) return;
     if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) {
-      if (e.target.closest && e.target.closest(".tappable, button, a")) return;
+      if (e.target.closest && e.target.closest(".tappable, button, a, [role=button]")) return;
       e.preventDefault(); next();
     } else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); prev(); }
     else if (e.key === "Home") { e.preventDefault(); show(0); }
@@ -910,10 +1073,17 @@ window.Story = (() => {
     running = true;
     busy = false;
     if (!$("avatar")) {
-      const av = h("div", { class: "avatar", id: "avatar", "aria-hidden": "true" });
+      const av = h("div", { class: "avatar", id: "avatar" });
       av.innerHTML = avatarMarkup();
+      const body = av.querySelector(".av-body");
+      body.setAttribute("role", "button");
+      body.setAttribute("tabindex", "0");
+      body.setAttribute("aria-label", "宜秀老師小人：點一下，聽他說一句");
+      body.addEventListener("click", (e) => { e.stopPropagation(); ripple(e.clientX, e.clientY); pokeAvatar(); });
+      body.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pokeAvatar(); } });
       $("story").append(av);
       gsap.set(av, { x: -80 });
+      avX = -80;
     }
     updateEggCount();
     $("story-stage").replaceChildren();

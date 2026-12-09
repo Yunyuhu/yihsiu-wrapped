@@ -20,6 +20,9 @@ window.Room = (() => {
   const targets = [];
   const anim = { spin: null, steam: [], led: null };
   let home0 = null;          // 初始鏡頭，回到首頁時復原
+  let sunLight = null;
+  let hemi = null;
+  const tickers = new Set();   // 片頭動畫每一格要更新的東西
   const view = { fx: 1, fy: 1 };   // 畫面偏移：寬螢幕房間偏右、直式偏下，左上留給標題
 
   function supported() {
@@ -317,7 +320,7 @@ window.Room = (() => {
     camera.aspect = (w * view.fx) / (h * view.fy);
     const tgt = aspect < 1 ? new THREE.Vector3(-.9, 1.3, -1.1) : new THREE.Vector3(-.5, 1.3, -1.3);
     // 直式畫面水平視角窄，鏡頭要跟著寬度拉遠，整間房間才放得進來
-    const dist = wide ? 15 : (aspect > 1 ? 20 : Math.min(38, 15 / aspect));
+    const dist = wide ? 19 : (aspect > 1 ? 24 : Math.min(44, 18 / aspect));
     const az = .72, pol = 1.05;
     camera.position.set(
       tgt.x + dist * Math.sin(pol) * Math.sin(az),
@@ -358,16 +361,8 @@ window.Room = (() => {
     if (zooming) return;
     const info = t.userData.info;
     gsap.fromTo(t.scale, { x: 1.12, y: 1.12, z: 1.12 }, { x: 1, y: 1, z: 1, duration: .4, ease: "back.out(3)" });
-    if (info.zoom && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      // 鏡頭推近筆電螢幕，再接到簡報（簡報封面和螢幕同一個顏色）
-      zooming = true;
-      controls.enabled = false;
-      const look = new THREE.Vector3(...info.look);
-      const end = look.clone().add(new THREE.Vector3(0, .12, 1.0));
-      gsap.to(controls.target, { x: look.x, y: look.y, z: look.z, duration: 1.1, ease: "power2.inOut" });
-      gsap.to(view, { fx: 1, fy: 1, duration: 1.1, ease: "power2.inOut", onUpdate: applyView });
-      gsap.to(camera.position, { x: end.x, y: end.y, z: end.z, duration: 1.1, ease: "power2.inOut", onUpdate: () => camera.lookAt(controls.target) });
-      gsap.to("#room-fade", { autoAlpha: 1, duration: .35, delay: .85, onComplete: () => { location.hash = info.href; } });
+    if (info.zoom && canIntro()) {
+      playIntro(() => { location.hash = info.href; });
       return;
     }
     setTimeout(() => { location.hash = info.href; }, 260);
@@ -405,9 +400,12 @@ window.Room = (() => {
       roomGroup.rotation.y += (nx * .05 - roomGroup.rotation.y) * .05;
       roomGroup.rotation.x += (ny * .015 - roomGroup.rotation.x) * .05;
     }
-    controls.update();
+    const dt = Math.min(.05, t - (loop.last || t));
+    loop.last = t;
+    for (const f of tickers) f(t, dt);
+    if (!zooming) controls.update();
     renderer.render(scene, camera);
-    updateLabels();
+    if (!zooming) updateLabels();
   }
 
   async function build() {
@@ -424,7 +422,7 @@ window.Room = (() => {
       ]);
       const holder = $("room");
       renderer = new THREE.WebGLRenderer({ antialias: true });
-      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.5));
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -432,8 +430,10 @@ window.Room = (() => {
       holder.append(renderer.domElement);
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(38, 1, .1, 100);
-      scene.add(new THREE.HemisphereLight(0xffffff, 0xd3a877, .65));
+      hemi = new THREE.HemisphereLight(0xffffff, 0xd3a877, .65);
+      scene.add(hemi);
       const sun = new THREE.DirectionalLight(0xfff1d6, 1.0);
+      sunLight = sun;
       sun.position.set(5, 8, 4);
       sun.castShadow = true;
       sun.shadow.mapSize.set(1024, 1024);
@@ -457,8 +457,9 @@ window.Room = (() => {
         ny = (e.clientY / innerHeight - .5) * 2;
         if (!down) setHover(pick(e));
       });
-      el.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; el.style.cursor = "grabbing"; });
+      el.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; if (!zooming) el.style.cursor = "grabbing"; });
       el.addEventListener("pointerup", (e) => {
+        if (zooming) { down = null; introTap(); return; }
         const d = down;
         down = null;
         el.style.cursor = hovered ? "pointer" : "grab";
@@ -483,6 +484,7 @@ window.Room = (() => {
     if (state === "idle") await build();
     if (state !== "ready") return;
     // 從簡報回來時，鏡頭回到原位
+    resetIntro();
     zooming = false;
     controls.enabled = true;
     gsap.set("#room-fade", { autoAlpha: 0 });
@@ -495,5 +497,448 @@ window.Room = (() => {
     cancelAnimationFrame(raf);
   }
 
-  return { start, stop };
+
+  /* =====================================================================
+     片頭：從 813 往後吸 → 政大像積木一樣掉下來組好 → 飛機飛過、老師掉下來摸屁股
+     → 下雨，老師跑進學校 → 接到回顧簡報。隨時可以略過。
+     ===================================================================== */
+  let campus = null;
+  let hero = null;          // 3D 的宜秀老師
+  let plane = null;
+  let rain = null;
+  let introTL = null;
+  let introDone = null;
+  const SKY = 0x0078bf;
+  const SKY_RAIN = 0x4b5d7a;
+
+  function canIntro() {
+    return state === "ready" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function texFacade() {
+    return canvasTexture(1024, 96, (ctx, w, h) => {
+      ctx.fillStyle = "#f4f2ed"; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#dcd8d0"; ctx.lineWidth = 1;
+      for (let x = 0; x < w; x += 12) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = 0; y < h; y += 12) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+      for (let i = 0; i < 8; i++) {
+        const x = 40 + i * 124;
+        ctx.fillStyle = i % 3 === 1 ? "#d7a27e" : "#3f4954";
+        ctx.fillRect(x, 22, i % 3 === 1 ? 70 : 54, 52);
+        ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(x + 4, 26, 8, 44);
+      }
+    });
+  }
+
+  function vText(chars, color, bg, w = 128, h = 512, font = 900) {
+    return canvasTexture(w, h, (ctx) => {
+      if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); } else ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = color;
+      ctx.font = `${font} ${Math.floor(h / chars.length * .78)}px ${FONT}`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      [...chars].forEach((ch, i) => ctx.fillText(ch, w / 2, (i + .5) * (h / chars.length)));
+    });
+  }
+
+  function buildCampus() {
+    const g = new THREE.Group();
+    g.visible = false;
+    scene.add(g);
+    const parts = [];   // 每一塊積木：{ obj, y }
+    const add = (obj, delay = 0) => { g.add(obj); parts.push({ obj, y: obj.position.y, delay }); return obj; };
+
+    // 地面：草地、人行道、紅色路緣、馬路
+    const ground = new THREE.Group();
+    ground.add(mesh(new THREE.BoxGeometry(80, .2, 60), mat(0x79b562), 0, -.1, -6));
+    ground.add(mesh(new THREE.BoxGeometry(80, .22, 3), mat(0xe5ded0), 0, -.09, 8));
+    ground.add(mesh(new THREE.BoxGeometry(80, .26, .3), mat(0xd0392b), 0, -.07, 9.6));
+    ground.add(mesh(new THREE.BoxGeometry(80, .2, 8), mat(0x6b6b72), 0, -.1, 13.8));
+    g.add(ground);
+    // 遠山
+    for (const [x, z, r, c] of [[-22, -30, 12, 0x2f6e44], [-4, -34, 15, 0x387d4d], [18, -31, 13, 0x2f6e44]]) {
+      const m = mesh(new THREE.SphereGeometry(r, 18, 12), mat(c), x, -r * .35, z);
+      m.scale.y = .7;
+      g.add(m);
+    }
+
+    // 研究大樓：9 層，一層一層疊上去
+    const face = texFacade();
+    face.wrapS = THREE.RepeatWrapping;
+    const side = face.clone(); side.needsUpdate = true; side.repeat.set(.5, 1); side.wrapS = THREE.RepeatWrapping;
+    const plain = mat(0xf4f2ed);
+    for (let i = 0; i < 9; i++) {
+      const mats = [mat(0xffffff, { map: side }), plain, plain, plain, mat(0xffffff, { map: face }), plain];
+      const floor = mesh(new THREE.BoxGeometry(12, 1.06, 6), mats, -2, .53 + i * 1.08, -7);
+      add(floor, .9 + i * .1);
+    }
+    add(box(12.4, .22, 6.4, 0xc9c4ba, -2, 9.8, -7), 1.95);
+    add(box(7, 1.4, 4.2, 0xece9e2, -1.4, 10.6, -7.4), 2.05);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(.9, 3.8), new THREE.MeshBasicMaterial({ map: vText("研究大樓", "#33363c", "#f4f2ed"), transparent: true }));
+    sign.position.set(4.02, 7.4, -5.2);
+    sign.rotation.y = Math.PI / 2;
+    add(sign, 2.1);
+    // 中間的側翼與後面的高塔
+    add(box(3, 9, 5, 0xddd2c2, 5.5, 4.5, -8.4), 1.3);
+    for (let i = 0; i < 3; i++) add(box(5, 4.3, 5, 0xece6da, 9.6, 2.15 + i * 4.3, -11), 1.1 + i * .2);
+    add(box(5.2, .3, 5.2, 0x8b4a4a, 9.6, 13, -11), 1.8);
+
+    // 石碑：紅褐色、校徽、金色直書「國立政治大學」
+    const obelisk = new THREE.Group();
+    obelisk.position.set(2.6, 0, 2.2);
+    obelisk.add(box(1.9, 1.2, 1.5, 0x642323, 0, .6, 0));
+    const shaft = mesh(new THREE.CylinderGeometry(.42, .62, 7.4, 4, 1), mat(0x7b2d2d), 0, 4.8, 0);
+    shaft.rotation.y = Math.PI / 4;
+    obelisk.add(shaft);
+    const emblem = new THREE.Mesh(new THREE.CircleGeometry(.3, 32), new THREE.MeshBasicMaterial({
+      map: canvasTexture(128, 128, (ctx) => {
+        ctx.fillStyle = "#fbfaf6"; ctx.beginPath(); ctx.arc(64, 64, 62, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#1f4f9a"; ctx.beginPath(); ctx.arc(64, 64, 54, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#fbfaf6";
+        for (let k = 0; k < 5; k++) { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; ctx.beginPath(); ctx.arc(64 + Math.cos(a) * 16, 64 + Math.sin(a) * 16, 13, 0, Math.PI * 2); ctx.fill(); }
+        ctx.fillStyle = "#1f4f9a"; ctx.beginPath(); ctx.arc(64, 64, 6, 0, Math.PI * 2); ctx.fill();
+      }),
+    }));
+    emblem.position.set(0, 7.1, .41);
+    obelisk.add(emblem);
+    const gold = new THREE.Mesh(new THREE.PlaneGeometry(.42, 3.4), new THREE.MeshBasicMaterial({ map: vText("國立政治大學", "#e8c35a", null, 96, 768), transparent: true }));
+    gold.position.set(0, 4.6, .43);
+    obelisk.add(gold);
+    add(obelisk, 1.6);
+
+    // 警衛亭：紅磚、平頂雨遮
+    const brick = canvasTexture(256, 128, (ctx, w, h) => {
+      ctx.fillStyle = "#c35a3e"; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "rgba(90,30,20,.45)"; ctx.lineWidth = 2;
+      for (let y = 0; y < h; y += 12) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); for (let x = (y / 12) % 2 ? 0 : 12; x < w; x += 24) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 12); ctx.stroke(); } }
+      ctx.fillStyle = "#6f2a1d"; for (const x of [20, 70, 160, 210]) ctx.fillRect(x, 28, 28, 30);
+    });
+    add(mesh(new THREE.BoxGeometry(5, 2.2, 3.2), mat(0xffffff, { map: brick }), 9.2, 1.1, 2.4), 1.7);
+    add(box(6.8, .45, 4.6, 0xa9a59d, 9.2, 2.55, 2.4), 1.85);
+
+    // 樹：從地上長出來
+    const trees = [];
+    for (const [x, z, s] of [[-7, 1.5, 1.5], [-3.5, 2.5, 1.2], [6, 4, 1.1], [13.5, 0, 1.4], [-9.5, -2, 1.3], [4.6, -2.5, 1.2]]) {
+      const t = new THREE.Group();
+      t.position.set(x, 0, z);
+      t.add(cyl(.18 * s, .22 * s, 1.6 * s, 0x8a5a2b, 0, .8 * s, 0, 10));
+      t.add(mesh(new THREE.SphereGeometry(1.1 * s, 14, 10), mat(0x3f9a45), 0, 2.1 * s, 0));
+      t.add(mesh(new THREE.SphereGeometry(.8 * s, 14, 10), mat(0x2f8a3d), .6 * s, 2.6 * s, .2 * s));
+      g.add(t);
+      trees.push(t);
+    }
+    return { g, parts, trees };
+  }
+
+  /* 3D 的宜秀老師：大頭、灰頭髮、圓眼鏡、淺藍襯衫 */
+  function buildHero() {
+    const g = new THREE.Group();
+    const skin = 0xeebd96;
+    const limb = (len, r, color) => {
+      const pivot = new THREE.Group();
+      pivot.add(mesh(new THREE.CylinderGeometry(r, r * .9, len, 10), mat(color), 0, -len / 2, 0));
+      return pivot;
+    };
+    const legL = limb(.55, .11, 0xc8b48a); legL.position.set(-.16, .62, 0);
+    const legR = limb(.55, .11, 0xc8b48a); legR.position.set(.16, .62, 0);
+    legL.add(box(.22, .1, .32, 0x3a3640, 0, -.6, .06)); legR.add(box(.22, .1, .32, 0x3a3640, 0, -.6, .06));
+    const body = mesh(new THREE.CylinderGeometry(.33, .38, .75, 16), mat(0x9cc6e8), 0, 1.0, 0);
+    const armL = limb(.5, .08, 0x9cc6e8); armL.position.set(-.42, 1.3, 0);
+    const armR = limb(.5, .08, 0x9cc6e8); armR.position.set(.42, 1.3, 0);
+    armL.add(mesh(new THREE.SphereGeometry(.09, 10, 8), mat(skin), 0, -.52, 0));
+    armR.add(mesh(new THREE.SphereGeometry(.09, 10, 8), mat(skin), 0, -.52, 0));
+    const head = new THREE.Group();
+    head.position.set(0, 1.85, 0);
+    head.add(mesh(new THREE.SphereGeometry(.5, 24, 18), mat(skin), 0, 0, 0));
+    // 灰白短髮：頭頂一片＋兩側鬢角＋前面一點瀏海
+    const hairMat = mat(0x8e8b94);
+    const hair = mesh(new THREE.SphereGeometry(.535, 24, 18, 0, Math.PI * 2, 0, Math.PI * .42), hairMat, 0, .02, -.02);
+    hair.rotation.x = -.18;
+    head.add(hair);
+    for (const x of [-.47, .47]) head.add(mesh(new THREE.SphereGeometry(.13, 10, 8), hairMat, x, .08, -.06));
+    const fringe = mesh(new THREE.SphereGeometry(.2, 12, 8), hairMat, .12, .36, .34);
+    fringe.scale.set(1.6, .55, .7);
+    head.add(fringe);
+    // 眼鏡：細框、小眼珠、眉毛、腮紅
+    for (const x of [-.18, .18]) {
+      head.add(mesh(new THREE.TorusGeometry(.125, .018, 8, 24), mat(0x2b2830), x, -.03, .47));
+      head.add(mesh(new THREE.SphereGeometry(.04, 10, 8), mat(0x1c1a22), x, -.04, .47));
+      head.add(box(.13, .03, .02, 0x6f6b75, x, .16, .47));
+      const blush = mesh(new THREE.SphereGeometry(.06, 10, 8), mat(0xff9fb8), x * 1.75, -.17, .4);
+      blush.scale.set(1.2, .6, .3);
+      head.add(blush);
+    }
+    head.add(box(.1, .018, .02, 0x2b2830, 0, -.02, .49));
+    head.add(mesh(new THREE.TorusGeometry(.07, .014, 6, 12, Math.PI), mat(0x8a3d3d), 0, -.22, .46)).rotation.z = Math.PI;
+    g.add(legL, legR, body, armL, armR, head);
+    g.userData = { legL, legR, armL, armR, head };
+    g.scale.setScalar(1.25);
+    g.visible = false;
+    scene.add(g);
+    return g;
+  }
+
+  function buildPlane() {
+    const g = new THREE.Group();
+    const body = mesh(new THREE.CylinderGeometry(.42, .3, 3.4, 14), mat(0xfbfaf6), 0, 0, 0);
+    body.rotation.z = Math.PI / 2;
+    g.add(body);
+    g.add(mesh(new THREE.SphereGeometry(.42, 14, 10), mat(0xff48b0), 1.7, 0, 0));
+    g.add(box(.9, .08, 4.4, 0xff48b0, .1, 0, 0));
+    g.add(box(.5, .9, .08, 0x0078bf, -1.5, .5, 0));
+    g.add(box(.5, .06, 1.6, 0x0078bf, -1.5, .1, 0));
+    const prop = box(.06, 1.2, .14, 0x1c1a22, 2.1, 0, 0);
+    g.add(prop);
+    g.userData.prop = prop;
+    g.visible = false;
+    scene.add(g);
+    return g;
+  }
+
+  function buildRain() {
+    const N = 1400;
+    const pos = new Float32Array(N * 6);
+    for (let i = 0; i < N; i++) {
+      const x = (Math.random() - .5) * 50, y = Math.random() * 22, z = (Math.random() - .5) * 36;
+      pos.set([x, y, z, x - .08, y - .7, z], i * 6);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const lines = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xcfe6f5, transparent: true, opacity: 0 }));
+    lines.visible = false;
+    scene.add(lines);
+    return lines;
+  }
+
+  function caption(text) {
+    const el = $("intro-caption");
+    if (!el) return;
+    el.textContent = text;
+    gsap.fromTo(el, { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: .35 });
+  }
+
+  function walkCycle(on, speed = 10, amp = .7) {
+    const u = hero.userData;
+    if (walkCycle.f) tickers.delete(walkCycle.f);
+    walkCycle.f = null;
+    if (!on) { u.legL.rotation.x = u.legR.rotation.x = u.armL.rotation.x = u.armR.rotation.x = 0; return; }
+    walkCycle.f = (t) => {
+      const a = Math.sin(t * speed) * amp;
+      u.legL.rotation.x = a; u.legR.rotation.x = -a; u.armL.rotation.x = -a * .8; u.armR.rotation.x = a * .8;
+      hero.position.y = Math.abs(Math.sin(t * speed)) * .12;
+    };
+    tickers.add(walkCycle.f);
+  }
+
+  function resetIntro() {
+    gsap.ticker.lagSmoothing(500, 33);
+    if (introTL) { introTL.kill(); introTL = null; }
+    if (stage) { clearTimeout(stage.timer); stage = null; }
+    prompt("");
+    tickers.clear();
+    $("home").classList.remove("intro");
+    if (!campus) return;
+    campus.g.visible = false;
+    hero.visible = false;
+    plane.visible = false;
+    rain.visible = false;
+    rain.material.opacity = 0;
+    renderer.setClearColor(SKY);
+    if (hemi) hemi.intensity = .65;
+    roomGroup.visible = true;
+    roomGroup.position.set(0, 0, 0);
+    roomGroup.scale.setScalar(1);
+    roomGroup.rotation.set(0, 0, 0);
+    camera.far = 300;
+    applyView();
+  }
+
+  function finishIntro() {
+    gsap.ticker.lagSmoothing(500, 33);
+    const done = introDone;
+    introDone = null;
+    let fired = false;
+    const go = () => { if (fired) return; fired = true; if (done) done(); };
+    gsap.to("#room-fade", { autoAlpha: 1, duration: .35, onComplete: go });
+    setTimeout(go, 700);
+  }
+
+  /* 片頭是一連串「等你點一下」的段落：點了就往下走，沒點也會自己往下（不會卡住） */
+  let stage = null;     // { name, go(), timer }
+  function prompt(text) {
+    const el = $("intro-prompt");
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+    if (text) gsap.fromTo(el, { autoAlpha: 0, scale: .9 }, { autoAlpha: 1, scale: 1, duration: .3, ease: "back.out(2)" });
+  }
+  function waitTap(name, text, go, auto = 4500) {
+    prompt(text);
+    stage = { name, go, timer: setTimeout(() => advance(), auto) };
+  }
+  function advance() {
+    if (!stage) return;
+    const s = stage;
+    stage = null;
+    clearTimeout(s.timer);
+    prompt("");
+    s.go();
+  }
+  function introTap() { advance(); }
+
+  function playIntro(done) {
+    if (!canIntro()) { done(); return; }
+    if (!campus) { campus = buildCampus(); hero = buildHero(); plane = buildPlane(); rain = buildRain(); }
+    resetIntro();
+    introDone = done;
+    zooming = true;
+    controls.enabled = false;
+    setHover(null);
+    $("home").classList.add("intro");
+    gsap.ticker.lagSmoothing(0);
+    camera.far = 300;
+    Object.assign(sunLight.shadow.camera, { left: -24, right: 24, top: 24, bottom: -24, far: 80 });
+    sunLight.shadow.camera.updateProjectionMatrix();
+    sunLight.position.set(14, 22, 12);
+    const lookAt = { x: controls.target.x, y: controls.target.y, z: controls.target.z };
+    const look = () => camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
+    const run = (build) => { const tl = gsap.timeline(); introTL = tl; build(tl); return tl; };
+
+    // 1. 從 813 往後吸：房間縮進研究大樓 8 樓的窗，鏡頭快速拉遠
+    run((tl) => tl.call(() => caption("倒帶到 2017 年……"), null, 0)
+      .to(view, { fx: 1, fy: 1, duration: 1.3, ease: "power3.inOut", onUpdate: applyView }, 0)
+      .to(roomGroup.scale, { x: .07, y: .07, z: .07, duration: 1.4, ease: "power4.in" }, 0)
+      .to(roomGroup.position, { x: 0, y: 8.1, z: -3.6, duration: 1.4, ease: "power4.in" }, 0)
+      .to(camera.position, { x: 17, y: 9.5, z: 25, duration: 1.5, ease: "power4.in", onUpdate: look }, 0)
+      .to(lookAt, { x: 1.5, y: 4.6, z: -2, duration: 1.5, ease: "power3.inOut" }, 0)
+      .call(() => {
+        campus.g.visible = true;
+        for (const p of campus.parts) p.obj.position.y = p.y + 24;
+        for (const t of campus.trees) t.scale.setScalar(.001);
+        roomGroup.visible = false;
+        caption("2017 年，國立政治大學");
+        buildStep(0);
+      }, null, 1.55));
+
+    // 2. 點一下，把政大一塊一塊蓋起來（四批積木）
+    const batches = [[], [], [], []];
+    campus.parts.forEach((p) => batches[p.delay < 1.2 ? 0 : p.delay < 1.6 ? 1 : p.delay < 1.9 ? 2 : 3].push(p));
+    function buildStep(i) {
+      if (i >= batches.length) {
+        run((tl) => campus.trees.forEach((t, k) => tl.to(t.scale, { x: 1, y: 1, z: 1, duration: .45, ease: "back.out(2)" }, k * .07)));
+        setTimeout(planeIn, 900);
+        return;
+      }
+      waitTap("build", `點一下，把政大蓋起來（${i + 1}／${batches.length}）`, () => {
+        run((tl) => batches[i].forEach((p, k) => tl.to(p.obj.position, { y: p.y, duration: .7, ease: "bounce.out" }, k * .06)));
+        setTimeout(() => buildStep(i + 1), 650);
+      }, 2600);
+    }
+
+    // 3. 飛機飛到上空盤旋；點一下，老師跳下來
+    function planeIn() {
+      caption("咻——有人來了");
+      plane.visible = true;
+      plane.position.set(-32, 15, 3);
+      plane.rotation.set(0, 0, 0);
+      tickers.add(spinProp);
+      run((tl) => tl.to(plane.position, { x: 0, duration: 1.8, ease: "power2.out" }));
+      const hover = (t) => { if (plane.userData.hovering) { plane.position.y = 15 + Math.sin(t * 2.4) * .35; plane.rotation.z = Math.sin(t * 2.4) * .06; } };
+      plane.userData.hovering = true;
+      tickers.add(hover);
+      setTimeout(() => waitTap("jump", "點一下，讓老師跳下來", () => {
+        plane.userData.hovering = false;
+        tickers.delete(hover);
+        drop();
+      }, 4000), 1500);
+    }
+
+    // 4. 老師掉下來、跌坐在地上摸屁股
+    const stars = [];
+    function drop() {
+      caption("啊——");
+      hero.visible = true;
+      hero.position.set(plane.position.x, plane.position.y - .6, plane.position.z);
+      hero.rotation.set(0, .35, 0);
+      hero.scale.setScalar(1.25);
+      run((tl) => tl.to(plane.position, { x: 36, duration: 2.6, ease: "power1.in" }, 0)
+        .to(hero.position, { x: .8, y: 0, z: 5, duration: 1.05, ease: "power2.in" }, 0)
+        .to(hero.rotation, { z: Math.PI * 4, duration: 1.05, ease: "power1.in" }, 0)
+        .set(hero.rotation, { z: 0, x: -.25, y: .35 }, 1.06)
+        .to(hero.scale, { y: .62, x: 1.6, z: 1.6, duration: .08 }, 1.06)
+        .to(hero.scale, { x: 1.25, y: 1.0, z: 1.25, duration: .5, ease: "elastic.out(1.2, .4)" }, 1.14)
+        .to(camera.position, { x: 8, y: 5, z: 15, duration: 1.2, ease: "power2.inOut", onUpdate: look }, .9)
+        .to(lookAt, { x: .8, y: 1.4, z: 4, duration: 1.2, ease: "power2.inOut" }, .9)
+        .call(sitAndRub, null, 1.3));
+    }
+    function sitAndRub() {
+      caption("唉唷……（摸摸屁股）");
+      const u = hero.userData;
+      u.legL.rotation.x = u.legR.rotation.x = -1.2;
+      hero.position.y = -.35;
+      const rub = (t) => { u.armR.rotation.x = 2.4 + Math.sin(t * 16) * .35; u.armR.rotation.z = .3; };
+      rub.isRub = true;
+      tickers.add(rub);
+      for (let i = 0; i < 3; i++) {
+        const st = new THREE.Mesh(new THREE.OctahedronGeometry(.16), new THREE.MeshBasicMaterial({ color: C.yellow }));
+        scene.add(st);
+        stars.push(st);
+      }
+      const orbit = (t) => stars.forEach((st, i) => {
+        const a = t * 4 + i * 2.1;
+        st.position.set(hero.position.x + Math.cos(a) * .7, 2.7 + Math.sin(t * 6 + i) * .08, hero.position.z + Math.sin(a) * .7);
+        st.rotation.y = t * 5;
+      });
+      orbit.isOrbit = true;
+      tickers.add(orbit);
+      waitTap("rub", "點老師，幫他揉一揉", standUp, 4000);
+    }
+    function standUp() {
+      for (const f of [...tickers]) if (f.isRub || f.isOrbit) tickers.delete(f);
+      stars.forEach((st) => scene.remove(st));
+      stars.length = 0;
+      const u = hero.userData;
+      u.armR.rotation.set(0, 0, 0);
+      u.legL.rotation.x = u.legR.rotation.x = 0;
+      caption("好多了，謝謝");
+      run((tl) => tl.to(hero.position, { y: .9, duration: .22, ease: "power2.out" })
+        .to(hero.position, { y: 0, duration: .25, ease: "bounce.out" })
+        .to(hero.scale, { y: 1.25, duration: .2 }, 0)
+        .set(hero.rotation, { x: 0 }, 0)
+        .call(() => waitTap("rain", "點一下天空，下一場雨", rainAndRun, 3500), null, .7));
+    }
+
+    // 5. 下雨了，老師跑進學校
+    function rainAndRun() {
+      caption("下雨了，快跑！");
+      rain.visible = true;
+      tickers.add(fallRain);
+      run((tl) => tl.to(rain.material, { opacity: .7, duration: .6 }, 0)
+        .to({ k: 0 }, { k: 1, duration: .8, onUpdate() { const k = this.targets()[0].k; renderer.setClearColor(new THREE.Color(SKY).lerp(new THREE.Color(SKY_RAIN), k)); if (hemi) hemi.intensity = .65 - .25 * k; } }, 0)
+        .call(() => { hero.lookAt(-1.5, 0, -3.4); walkCycle(true, 14, .8); }, null, .5)
+        .to(hero.position, { x: -1.5, z: -3.4, duration: 1.6, ease: "power1.in" }, .5)
+        .to(lookAt, { x: -1, y: 2, z: -2, duration: 1.6, ease: "power1.inOut" }, .5)
+        .to(hero.scale, { x: .001, y: .001, z: .001, duration: .25 }, 2.0)
+        .call(() => { walkCycle(false); caption(""); finishIntro(); }, null, 2.35));
+    }
+  }
+
+  function spinProp(t) { if (plane) plane.userData.prop.rotation.x = t * 30; }
+  function fallRain(t, dt) {
+    const a = rain.geometry.attributes.position;
+    const arr = a.array;
+    for (let i = 0; i < arr.length; i += 6) {
+      arr[i + 1] -= 24 * dt; arr[i + 4] -= 24 * dt;
+      if (arr[i + 4] < 0) { arr[i + 1] += 22; arr[i + 4] += 22; }
+    }
+    a.needsUpdate = true;
+  }
+
+  function skipIntro() {
+    if (stage) { clearTimeout(stage.timer); stage = null; }
+    prompt("");
+    if (introTL) { introTL.kill(); introTL = null; }
+    if (introDone) finishIntro();
+  }
+
+  return { start, stop, canIntro, playIntro, skipIntro, tap: () => introTap() };
 })();

@@ -75,6 +75,13 @@
       `從 2017 年回到政大，到 2026 年最後一個學期。${D.stats.people} 位學生寫了 ${D.stats.chars.toLocaleString("zh-TW")} 字給老師，` +
       `加上 ${D.stats.photos} 張合照和公開紀錄，整理成這份回顧。`;
     Music.setup(D.music);
+    // 首頁的「開始回顧」：先播互動片頭，再進簡報
+    $("home").querySelector('a[href="#story"]').addEventListener("click", (e) => {
+      if (window.Room && Room.canIntro()) { e.preventDefault(); Room.playIntro(() => { location.hash = "#story"; }); }
+    });
+    $("intro-prompt").addEventListener("click", () => window.Room && Room.tap && Room.tap());
+    $("intro-skip").addEventListener("click", () => window.Room && Room.skipIntro());
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("home").classList.contains("intro") && window.Room) Room.skipIntro(); });
     route();
   }
 
