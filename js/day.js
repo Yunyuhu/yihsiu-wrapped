@@ -1000,7 +1000,7 @@ window.Day = (() => {
       topSheet.visible = false;
       // 老師坐在辦公椅上，轉向鐵椅
       const faceChair = Math.atan2(CHAIR.x - .75, CHAIR.z + 1.3);
-      officeChair.rotation.y = faceChair + Math.PI;
+      officeChair.rotation.y = faceChair;          // 椅子面向和老師一樣，椅背在老師身後
       Object.assign(me, { x: .75, z: -1.3, vx: 0, vz: 0, y: .03, vy: 0, face: faceChair, target: null, arrive: null, air: false, sit: true });
       fig.root.rotation.y = faceChair;
       intro = null;
