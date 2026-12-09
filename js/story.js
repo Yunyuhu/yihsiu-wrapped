@@ -171,18 +171,39 @@ window.Story = (() => {
       ];
     }});
 
-    // 2017
-    list.push({ bg: C.blue, fg: C.paper, tech: "circuit", mark: "IoT", build(card, inner) {
+    // 2017：小人從政大校門走進來，研究大樓 813 的燈亮了
+    list.push({ id: "2017", bg: C.blue, fg: C.paper, tech: "circuit", mark: "IoT", build(card, inner) {
       const big = h("div", { class: "big-num" }, "2017");
       const kicker = h("p", { class: "card-kicker" }, F.join);
       const text = h("p", { class: "card-text" }, `${F.industry}之後，您回到母校政大。`);
       const sticker = h("p", { class: "sticker" }, "研究大樓 813 開張");
+      const scene = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      scene.setAttribute("viewBox", "0 0 560 300");
+      scene.setAttribute("class", "campus");
+      scene.setAttribute("aria-hidden", "true");
+      const windows = [];
+      for (let r = 0; r < 6; r++) for (let c = 0; c < 4; c++) windows.push(`<rect x="${352 + c * 40}" y="${56 + r * 36}" width="26" height="22" class="win${r === 1 && c === 2 ? " w813" : ""}"/>`);
+      scene.innerHTML = `
+        <path d="M0 290 H560" class="ground"/>
+        <circle cx="262" cy="232" r="34" class="tree"/><circle cx="292" cy="246" r="26" class="tree"/><rect x="270" y="250" width="8" height="40" class="trunk"/>
+        <rect x="330" y="30" width="200" height="260" class="bldg"/>
+        <rect x="330" y="30" width="200" height="16" class="bldg-top"/>
+        ${windows.join("")}
+        <text x="430" y="284" text-anchor="middle" class="bldg-name">研究大樓</text>
+        <text x="445" y="82" text-anchor="middle" class="w813-label">813</text>
+        <rect x="24" y="118" width="30" height="172" class="pillar"/><rect x="186" y="118" width="30" height="172" class="pillar"/>
+        <rect x="10" y="86" width="220" height="40" class="lintel"/>
+        <text x="120" y="114" text-anchor="middle" class="gate-name">國立政治大學</text>`;
+      card.append(scene);
       inner.append(kicker, big, text, sticker);
       hide(text, sticker);
       return [
-        () => tl().fromTo([kicker, big], { autoAlpha: 0, y: 60 }, { autoAlpha: 1, y: 0, duration: .7, stagger: .15 }),
+        () => tl().fromTo([kicker, big], { autoAlpha: 0, y: 60 }, { autoAlpha: 1, y: 0, duration: .7, stagger: .15 })
+          .fromTo(scene, { autoAlpha: 0, y: 40 }, { autoAlpha: 1, y: 0, duration: .8, ease: "power2.out" }, .1),
         () => reveal(text),
-        () => tl().fromTo(sticker, { autoAlpha: 0, scale: 2.4, rotate: -20 }, { autoAlpha: 1, scale: 1, rotate: -4, duration: .5, ease: "back.out(2.5)" }),
+        () => tl().to(scene.querySelector(".w813"), { fill: C.yellow, duration: .3 })
+          .fromTo(scene.querySelector(".w813-label"), { autoAlpha: 0 }, { autoAlpha: 1, duration: .3 }, "<")
+          .fromTo(sticker, { autoAlpha: 0, scale: 2.4, rotate: -20 }, { autoAlpha: 1, scale: 1, rotate: -4, duration: .5, ease: "back.out(2.5)" }, "<.1"),
       ];
     }});
 
@@ -190,9 +211,9 @@ window.Story = (() => {
     list.push({ bg: C.yellow, fg: C.ink, tech: "browser", mark: "WEB", build(card, inner) {
       blobs(card, [[C.orange, 26, -10, -10], [C.teal, 18, 75, 72]]);
       const n = h("span", {}, "0");
-      const num = h("div", { class: "big-num" }, n, h("small", {}, "次課"));
+      const num = h("div", { class: "big-num" }, n, h("small", {}, "門課"));
       const kicker = h("p", { class: "card-kicker" }, "這十年，您一共開了");
-      const text = h("p", { class: "card-text" }, `橫跨 ${F.semesters} 個學期。同一門課跨學程合開的，各算一次。`);
+      const text = h("p", { class: "card-text" }, `分布在 ${F.semesters} 個學期。${F.course_rule || ""}。`);
       const extra = h("p", { class: "card-text extra" }, "＋ 數不清的 meeting 後聊天");
       inner.append(kicker, num, text, extra);
       hide(text, num, extra);
@@ -211,26 +232,33 @@ window.Story = (() => {
       ];
     }});
 
-    // 最常開的課（彩蛋：點「人機互動設計」）
+    // 最常開的課：三門並列第一（彩蛋：點「人機互動設計」）
     list.push({ bg: C.teal, fg: C.paper, tech: "cursor", mark: "HCI", build(card, inner) {
       const max = Math.max(...F.top_courses.map((c) => c[1]));
-      const rows = F.top_courses.map(([name, n], i) => h("li", {},
-        h("span", { class: "n" }, i + 1), h("span", {}, name), h("span", { class: "v" }, `${n} 次`),
-        h("span", { class: "bar", style: `width:${(n / max) * 100}%` })));
+      const tied = F.top_courses.filter((c) => c[1] === max).length;
+      let rank = 0;
+      const rows = F.top_courses.map(([name, n], i) => {
+        if (i === 0 || n !== F.top_courses[i - 1][1]) rank = i + 1;
+        const label = h("span", { class: "course-name" }, name);
+        return h("li", {}, h("span", { class: "n" }, rank), label, h("span", { class: "v" }, `${n} 學期`),
+          h("span", { class: "bar", style: `width:${(n / max) * 100}%` }));
+      });
       const ol = h("ol", { class: "rank" }, rows);
-      const title = h("h2", { class: "card-title" }, "人機互動設計");
+      const title = h("h2", { class: "card-title" }, tied > 1 ? `${tied} 門課並列第一` : F.top_courses[0][0]);
       const stamp = h("span", { class: "stamp", "aria-hidden": "true" }, "不能說「很直覺」");
-      const kicker = h("p", { class: "card-kicker" }, "您最常開的課，第一名是…");
+      const kicker = h("p", { class: "card-kicker" }, "您最常開的課（依開過幾個學期）");
       inner.append(kicker, title, ol, stamp);
       hide(title, rows, stamp);
-      tappable(title, () => {
+      const hci = rows.find((r) => r.querySelector(".course-name").textContent === "人機互動設計");
+      if (hci) tappable(hci.querySelector(".course-name"), () => {
         gsap.fromTo(stamp, { autoAlpha: 0, scale: 3, rotate: -30 }, { autoAlpha: 1, scale: 1, rotate: -8, duration: .45, ease: "back.out(2)" });
         if (E.intuitive) egg("intuitive", "人機互動第一課", `「${sentenceOf(E.intuitive.name, E.intuitive.text)}」— ${E.intuitive.name}`);
       }, "人機互動設計");
+      const top = rows.slice(0, tied);
       return [
         () => reveal(kicker),
-        () => reveal(rows.slice(1).reverse(), { stagger: .25 }),
-        () => tl().fromTo([rows[0], title], { autoAlpha: 0, scale: .7 }, { autoAlpha: 1, scale: 1, duration: .6, ease: "back.out(2)" }),
+        () => reveal(rows.slice(tied).reverse(), { stagger: .2 }),
+        () => tl().fromTo([...top, title], { autoAlpha: 0, scale: .8 }, { autoAlpha: 1, scale: 1, duration: .5, stagger: .12, ease: "back.out(2)" }),
       ];
     }});
 
@@ -641,6 +669,51 @@ window.Story = (() => {
     return list;
   }
 
+
+  /* ---------- 宜秀老師小人：沿著畫面下方，從第一頁走到最後一頁，每個場景換一種載體 ---------- */
+  const AV_STYLE = {
+    constellation: ["flat"], circuit: ["line"], browser: ["line"], cursor: ["flat"], scan: ["flat", "book"],
+    grid3d: ["wire", "headset"], viewfinder: ["flat", "box"], pixels: ["pixel"], audio: ["flat", "mic"],
+  };
+  const PIXEL = [
+    "....HHHH....", "...HHHHHH...", "...SSSSSS...", "...GGSGGS...", "...SSSSSS...", "....SSSS....",
+    "..BBBBBBBB..", ".SBBBBBBBBS.", ".SBBBBBBBBS.", ".SBBBBBBBBS.", "...BBBBBB...",
+    "...PP..PP...", "...PP..PP...", "...PP..PP...", "..KKK..KKK..",
+  ];
+  const PIXEL_C = { H: "#a7a3a9", S: "#f2c9a5", G: "#1c1a22", B: "#0078bf", P: "#1c1a22", K: "#3a3640" };
+  function avatarMarkup() {
+    const px = PIXEL.flatMap((row, y) => [...row].map((c, x) => (PIXEL_C[c] ? `<rect x="${x * 5}" y="${y * 6.4}" width="5" height="6.4" fill="${PIXEL_C[c]}"/>` : ""))).join("");
+    return `
+      <svg class="av-svg" viewBox="0 0 60 100" aria-hidden="true">
+        <g class="arm arm-b"><rect x="15" y="33" width="6" height="24" rx="3" class="skin"/></g>
+        <g class="leg leg-b"><rect x="23" y="58" width="7" height="30" rx="3.5" class="pants"/><rect x="21" y="85" width="12" height="6" rx="3" class="shoe"/></g>
+        <g class="leg leg-f"><rect x="30" y="58" width="7" height="30" rx="3.5" class="pants"/><rect x="29" y="85" width="12" height="6" rx="3" class="shoe"/></g>
+        <rect x="18" y="30" width="24" height="32" rx="7" class="shirt"/>
+        <g class="arm arm-f"><rect x="39" y="33" width="6" height="24" rx="3" class="skin"/></g>
+        <circle cx="30" cy="18" r="11" class="skin"/>
+        <path d="M19 18 C18 5 42 5 41 18 C38 11 23 11 19 18Z" class="hair"/>
+        <g class="glasses"><circle cx="26" cy="19" r="3.6"/><circle cx="35" cy="19" r="3.6"/><path d="M29.6 19 h1.8"/></g>
+        <g class="prop headset"><rect x="17" y="12" width="27" height="11" rx="4"/><path d="M17 17 h-3 M44 17 h3"/></g>
+        <g class="prop mic"><rect x="45" y="38" width="4" height="16" rx="2"/><circle cx="47" cy="36" r="4.5"/></g>
+        <g class="prop book"><rect x="38" y="38" width="16" height="20" rx="1.5"/><path d="M46 38 v20"/></g>
+      </svg>
+      <svg class="av-pixel" viewBox="0 0 60 96" aria-hidden="true" shape-rendering="crispEdges">${px}</svg>
+      <span class="av-tag">宜秀老師 99%</span>`;
+  }
+  function moveAvatar(i, dir, def) {
+    const av = $("avatar");
+    if (!av) return;
+    const [style, prop] = def.id === "hobby" || def.last ? ["flat"] : (AV_STYLE[def.tech] || ["flat"]);
+    av.className = `avatar s-${style}${prop ? ` p-${prop}` : ""}`;
+    av.style.color = def.fg;
+    const W = $("story").clientWidth;
+    const x = 16 + (W - 96) * (slides.length > 1 ? i / (slides.length - 1) : 0);
+    av.style.setProperty("--face", dir < 0 ? -1 : 1);
+    if (reduced) { gsap.set(av, { x }); return; }
+    av.classList.add("walking");
+    gsap.to(av, { x, duration: .95, ease: "power1.inOut", overwrite: true, onComplete: () => av.classList.remove("walking") });
+  }
+
   /* ---------- 換頁 ---------- */
 
   /* 內容比畫面高（矮手機、橫放）時，整頁等比例縮小，不讓字被切掉 */
@@ -756,6 +829,7 @@ window.Story = (() => {
       else master.play();
     }
     updateNav();
+    moveAvatar(i, dir, def);
     window.dispatchEvent(new CustomEvent("story:slide", { detail: { index: i, last: !!def.last } }));
   }
 
@@ -811,6 +885,12 @@ window.Story = (() => {
     }
     running = true;
     busy = false;
+    if (!$("avatar")) {
+      const av = h("div", { class: "avatar", id: "avatar", "aria-hidden": "true" });
+      av.innerHTML = avatarMarkup();
+      $("story").append(av);
+      gsap.set(av, { x: -80 });
+    }
     updateEggCount();
     $("story-stage").replaceChildren();
     const at = startId ? slides.findIndex((s) => s.id === startId) : 0;

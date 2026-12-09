@@ -52,7 +52,6 @@ window.Board = (() => {
     list.forEach((it, i) => { it.order = seeded(i + 7); });
     list.sort((a, b) => a.order - b.order);
     if (D.topics && D.topics.length) list.splice(2, 0, { type: "network", key: "net", year: null, tags: [], data: null });
-    if (D.links && (D.links.form || D.links.photos)) list.unshift({ type: "invite", key: "invite", year: null, tags: [], data: D.links });
     return list;
   }
 
@@ -77,7 +76,7 @@ window.Board = (() => {
     if (it.type === "photo") {
       const img = h("img", { class: "ph", loading: "lazy", width: d.w, height: d.h, alt: d.caption, style: `aspect-ratio:${d.w} / ${d.h}`, draggable: "false" });
       img.dataset.photo = d.id;
-      return h("button", { ...base, class: "pin pin-photo", "aria-label": `照片：${d.caption}，點開看大圖` },
+      return h("button", { ...base, class: `pin pin-photo${d.h > d.w * 1.05 ? " portrait" : ""}`, "aria-label": `照片：${d.caption}，點開看大圖` },
         img,
         h("span", { class: "pin-foot" },
           h("span", { class: "pin-cap" }, h("span", { class: "cap" }, d.caption), h("span", { class: "date" }, d.date_label)),
@@ -94,17 +93,6 @@ window.Board = (() => {
     if (it.type === "stat") {
       return h("button", { ...base, class: "pin pin-stat" },
         h("b", {}, d.value), h("span", {}, d.label));
-    }
-    if (it.type === "invite") {
-      const acts = [
-        d.form ? h("a", { class: "btn btn-pink btn-small", href: d.form, target: "_blank", rel: "noopener" }, "寫一則留言") : null,
-        d.photos ? h("a", { class: "btn btn-paper btn-small", href: d.photos, target: "_blank", rel: "noopener" }, "上傳照片") : null,
-      ];
-      return h("div", { class: "pin pin-invite", style, "data-key": it.key },
-        h("span", { class: "inv-t" }, "還想對老師說些什麼？"),
-        h("span", { class: "inv-d" }, d.form ? "留言和照片都還在收，整理後會更新到這面牆上。" : "照片還在收，整理後會更新到這面牆上。"),
-        h("span", { class: "inv-acts" }, acts),
-        d.photo_rule ? h("span", { class: "inv-rule" }, d.photo_rule) : null);
     }
     return h("button", { ...base, class: "pin pin-net" },
       h("span", { class: "net-t" }, "論文議題網"),
@@ -129,18 +117,348 @@ window.Board = (() => {
     imgs.forEach((img) => io.observe(img));
   }
 
-  function render() {
-    const pins = $("pins");
-    const shown = items.filter((it) => {
-      if (it.type === "invite") return filter.type === "all" && !filter.tag && !filter.year;
+  function filtered() {
+    return items.filter((it) => {
       if (filter.type !== "all" && it.type !== filter.type && !(filter.type === "stat" && it.type === "network")) return false;
       if (filter.tag && !it.tags.includes(filter.tag)) return false;
       if (filter.year && String(it.year) !== filter.year) return false;
       return true;
     });
-    pins.replaceChildren(...shown.map((it) => pinFor(it, items.indexOf(it))));
+  }
+
+  const TIPS = {
+    wall: "拖曳空白處移動整面牆，滾輪或兩指縮放。點卡片打開全文，卡片也能拖著換位置；左下角可以貼便利貼和貼圖。",
+    timeline: "依年代排列的年表和照片，左右滑動看不同年份；點卡片看詳細。留言請到「牆面」或「清單」看。",
+    list: "點卡片打開全文。卡片也可以拖著換位置，手機請先長按再拖。",
+  };
+
+  function render() {
+    const shown = filtered();
+    $("pins").hidden = view !== "list";
+    $("wall").hidden = view !== "wall";
+    $("timeline").hidden = view !== "timeline";
+    $("board-tip").textContent = TIPS[view];
     $("board-empty").hidden = shown.length > 0;
-    observeImages(pins);
+    if (view === "list") {
+      const pins = $("pins");
+      pins.replaceChildren(...shown.map((it) => pinFor(it, items.indexOf(it))));
+      observeImages(pins);
+    } else if (view === "wall") {
+      renderWall(shown);
+    } else {
+      renderTimeline(shown);
+    }
+  }
+
+  /* ---------- 看法：牆面／時間軸／清單 ---------- */
+  const VIEWS = [["wall", "牆面"], ["timeline", "時間軸"], ["list", "清單"]];
+  let view = (() => { try { return localStorage.getItem("yixiu-board-view"); } catch { return null; } })()
+    || (matchMedia("(max-width: 720px)").matches ? "timeline" : "wall");
+  function renderViews() {
+    $("view-chips").replaceChildren(...VIEWS.map(([k, label]) => {
+      const b = h("button", { class: "seg-btn", type: "button", "aria-pressed": String(view === k) }, label);
+      b.addEventListener("click", () => {
+        view = k;
+        try { localStorage.setItem("yixiu-board-view", k); } catch { /* 不記也沒關係 */ }
+        renderViews();
+        render();
+      });
+      return b;
+    }));
+  }
+
+  /* ---------- 牆面：可以平移、縮放的一整面軟木板 ---------- */
+  const wall = { s: .8, x: 0, y: 0, w: 0, h: 0, inited: false, placing: null };
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  function applyWall() {
+    $("wall-world").style.transform = `translate(${wall.x}px, ${wall.y}px) scale(${wall.s})`;
+    $("wall-zoom").textContent = `${Math.round(wall.s * 100)}%`;
+  }
+  function zoomAt(ns, cx, cy, base) {
+    const r = $("wall").getBoundingClientRect();
+    const b = base || { s: wall.s, ox: wall.x, oy: wall.y };
+    const px = cx - r.left;
+    const py = cy - r.top;
+    const wx = (px - b.ox) / b.s;
+    const wy = (py - b.oy) / b.s;
+    wall.s = clamp(ns, .2, 1.6);
+    wall.x = px - wx * wall.s;
+    wall.y = py - wy * wall.s;
+    applyWall();
+  }
+  function fitWall(all) {
+    const r = $("wall").getBoundingClientRect();
+    if (all) {
+      wall.s = clamp(Math.min(r.width / wall.w, r.height / wall.h), .2, 1);
+      wall.x = (r.width - wall.w * wall.s) / 2;
+      wall.y = (r.height - wall.h * wall.s) / 2;
+    } else {
+      // 一開始：差不多看得到三欄，從中間上方開始
+      wall.s = clamp(r.width / (340 * 3.2), .45, .95);
+      wall.x = (r.width - wall.w * wall.s) / 2;
+      wall.y = 24;
+    }
+    applyWall();
+  }
+
+  function renderWall(shown) {
+    const world = $("wall-world");
+    const COLW = 300;
+    const GAP = 40;
+    const cols = clamp(Math.ceil(Math.sqrt(shown.length * 1.4)), 3, 10);
+    world.replaceChildren();
+    const els = shown.map((it) => {
+      const el = pinFor(it, items.indexOf(it));
+      el.classList.add("wall-pin");
+      const portrait = it.type === "photo" && it.data.h > it.data.w * 1.05;
+      el.style.width = `${portrait ? COLW * .7 : COLW}px`;
+      world.append(el);
+      return el;
+    });
+    const colH = Array(cols).fill(80);
+    for (const el of els) {
+      const c = colH.indexOf(Math.min(...colH));
+      el.style.left = `${80 + c * (COLW + GAP) + (COLW - el.offsetWidth) / 2}px`;
+      el.style.top = `${colH[c]}px`;
+      colH[c] += el.offsetHeight + GAP;
+    }
+    wall.w = 160 + cols * (COLW + GAP) - GAP;
+    wall.h = Math.max(...colH) + 80;
+    world.style.width = `${wall.w}px`;
+    world.style.height = `${wall.h}px`;
+    renderGuest();
+    observeImages(world);
+    if (!wall.inited) { wall.inited = true; fitWall(false); } else applyWall();
+  }
+
+  function bindWall() {
+    const el = $("wall");
+    const pts = new Map();
+    let pan = null;
+    let pinch = null;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".pin, .guest, .wall-tools, .guest-panel") || wall.placing) return;
+      el.setPointerCapture(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) pan = { x: e.clientX, y: e.clientY, ox: wall.x, oy: wall.y };
+      if (pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: wall.s, ox: wall.x, oy: wall.y, cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2 };
+        pan = null;
+      }
+      el.classList.add("panning");
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size === 2) {
+        const [a, b] = [...pts.values()];
+        zoomAt(pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d, pinch.cx, pinch.cy, pinch);
+      } else if (pan) {
+        wall.x = pan.ox + e.clientX - pan.x;
+        wall.y = pan.oy + e.clientY - pan.y;
+        applyWall();
+      }
+    });
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) pinch = null;
+      if (!pts.size) { pan = null; el.classList.remove("panning"); }
+    };
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) zoomAt(wall.s * Math.exp(-e.deltaY * .01), e.clientX, e.clientY);
+      else { wall.x -= e.deltaX; wall.y -= e.deltaY; applyWall(); }
+    }, { passive: false });
+    el.addEventListener("click", (e) => {
+      if (wall.placing && !e.target.closest(".wall-tools, .guest-panel")) placeGuest(e);
+    });
+    $("wall-in").addEventListener("click", () => { const r = el.getBoundingClientRect(); zoomAt(wall.s * 1.25, r.left + r.width / 2, r.top + r.height / 2); });
+    $("wall-out").addEventListener("click", () => { const r = el.getBoundingClientRect(); zoomAt(wall.s / 1.25, r.left + r.width / 2, r.top + r.height / 2); });
+    $("wall-fit").addEventListener("click", () => fitWall(true));
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && wall.placing) stopPlacing(); });
+  }
+
+  /* ---------- 留言與貼圖：大家留下的足跡 ---------- */
+  const GB_LOCAL = "yixiu-guest-local";
+  const NOTE_COLORS_G = ["#fff3a6", "#ffd3e8", "#cfe6f5", "#d4efd9", "#ffffff"];
+  const STICKERS = {
+    s813: { label: "813", svg: '<circle cx="50" cy="50" r="42" fill="#ff48b0"/><text x="50" y="60" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-weight="800" font-size="30" fill="#1c1a22">813</text>' },
+    s321: { label: "321", svg: '<rect x="10" y="18" width="80" height="64" rx="10" fill="#ffe800"/><text x="50" y="62" text-anchor="middle" font-family="Bricolage Grotesque, sans-serif" font-weight="800" font-size="32" fill="#1c1a22">321</text>' },
+    thanks: { label: "謝謝老師", svg: '<rect x="4" y="28" width="92" height="44" rx="22" fill="#0078bf"/><text x="50" y="57" text-anchor="middle" font-family="Noto Sans TC, sans-serif" font-weight="900" font-size="17" fill="#fbfaf6">謝謝老師</text>' },
+    retire: { label: "退休快樂", svg: '<polygon points="50,4 61,30 90,22 74,46 96,62 66,66 66,96 50,74 34,96 34,66 4,62 26,46 10,22 39,30" fill="#ff6c2f"/><text x="50" y="56" text-anchor="middle" font-family="Noto Sans TC, sans-serif" font-weight="900" font-size="13" fill="#1c1a22">退休快樂</text>' },
+    heart: { label: "愛心", svg: '<path d="M50 86 C14 62 6 40 18 26 C30 12 46 18 50 30 C54 18 70 12 82 26 C94 40 86 62 50 86Z" fill="#ff48b0"/>' },
+    star: { label: "星星", svg: '<polygon points="50,6 62,38 96,38 68,58 79,92 50,72 21,92 32,58 4,38 38,38" fill="#ffe800"/>' },
+    cap: { label: "畢業帽", svg: '<polygon points="50,20 96,40 50,60 4,40" fill="#1c1a22"/><path d="M26 50 v18 q24 14 48 0 v-18 l-24 10z" fill="#1c1a22"/><path d="M90 42 v26" stroke="#ffe800" stroke-width="4"/><circle cx="90" cy="72" r="5" fill="#ffe800"/>' },
+    tea: { label: "一杯茶", svg: '<path d="M22 40 h48 v26 q0 18 -24 18 q-24 0 -24 -18z" fill="#fbfaf6" stroke="#1c1a22" stroke-width="4"/><path d="M70 46 q16 0 14 12 q-2 10 -14 8" fill="none" stroke="#1c1a22" stroke-width="4"/><path d="M36 30 q-6 -8 0 -16 M50 30 q-6 -8 0 -16" stroke="#00838a" stroke-width="4" fill="none" stroke-linecap="round"/>' },
+  };
+  let guest = [];
+  let sentThisVisit = 0;
+  const gbUrl = () => (D.links && D.links.guestbook) || "";
+
+  function stickerSvg(id) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", "0 0 100 100");
+    svg.setAttribute("aria-hidden", "true");
+    svg.innerHTML = (STICKERS[id] || STICKERS.star).svg;
+    return svg;
+  }
+
+  function guestEl(g) {
+    if (g.type === "sticker") {
+      const el = h("div", { class: "guest guest-sticker", style: `left:${g.x}px;top:${g.y}px;--rot:${g.rot || 0}deg`, title: g.name ? `${g.name} 貼的` : "有人貼的" }, stickerSvg(g.sticker));
+      return el;
+    }
+    const when = g.ts ? new Date(g.ts) : null;
+    return h("div", { class: "guest guest-note", style: `left:${g.x}px;top:${g.y}px;--rot:${g.rot || 0}deg;--note:${g.color || NOTE_COLORS_G[0]}` },
+      h("p", {}, g.text),
+      h("span", {}, `— ${g.name || "匿名"}${when && !isNaN(when) ? `・${when.getMonth() + 1}/${when.getDate()}` : ""}`));
+  }
+
+  function renderGuest() {
+    const world = $("wall-world");
+    world.querySelectorAll(".guest").forEach((n) => n.remove());
+    for (const g of guest) world.append(guestEl(g));
+  }
+
+  async function loadGuest() {
+    const url = gbUrl();
+    $("gb-status").textContent = url ? "大家的便利貼與貼圖會同步顯示" : "共享還沒開啟：你貼的東西目前只存在這台裝置";
+    if (url) {
+      try {
+        const r = await fetch(`${url}?action=list`, { cache: "no-store" });
+        const j = await r.json();
+        guest = Array.isArray(j.items) ? j.items : [];
+      } catch {
+        guest = [];
+        $("gb-status").textContent = "暫時讀不到大家的便利貼，晚點再試";
+      }
+    } else {
+      try { guest = JSON.parse(localStorage.getItem(GB_LOCAL) || "[]"); } catch { guest = []; }
+    }
+    if (view === "wall") renderGuest();
+  }
+
+  async function saveGuest(item) {
+    const url = gbUrl();
+    if (url) {
+      const r = await fetch(url, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "add", item }) });
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || "沒有貼成功");
+      return j.item;
+    }
+    const local = (() => { try { return JSON.parse(localStorage.getItem(GB_LOCAL) || "[]"); } catch { return []; } })();
+    local.push(item);
+    try { localStorage.setItem(GB_LOCAL, JSON.stringify(local)); } catch { /* 存不了就算了 */ }
+    return item;
+  }
+
+  function openPanel(kind) {
+    const panel = $("gb-panel");
+    panel.hidden = false;
+    $("gb-note-form").hidden = kind !== "note";
+    $("gb-stickers").hidden = kind !== "sticker";
+    if (kind === "note") $("gb-text").focus();
+  }
+  function closePanel() { $("gb-panel").hidden = true; }
+
+  function startPlacing(item) {
+    if (sentThisVisit >= 12) { $("gb-status").textContent = "這次已經貼很多了，謝謝你"; return; }
+    wall.placing = item;
+    closePanel();
+    $("wall").classList.add("placing");
+    $("gb-status").textContent = "點牆上任一處貼上去（按 Esc 取消）";
+  }
+  function stopPlacing() {
+    wall.placing = null;
+    $("wall").classList.remove("placing");
+    loadGuestStatus();
+  }
+  function loadGuestStatus() {
+    $("gb-status").textContent = gbUrl() ? "大家的便利貼與貼圖會同步顯示" : "共享還沒開啟：你貼的東西目前只存在這台裝置";
+  }
+
+  async function placeGuest(e) {
+    const r = $("wall").getBoundingClientRect();
+    const item = {
+      ...wall.placing,
+      x: Math.round((e.clientX - r.left - wall.x) / wall.s - (wall.placing.type === "sticker" ? 45 : 110)),
+      y: Math.round((e.clientY - r.top - wall.y) / wall.s - 40),
+      rot: Math.round((Math.random() - .5) * 10),
+      ts: new Date().toISOString(),
+    };
+    stopPlacing();
+    const el = guestEl(item);
+    $("wall-world").append(el);
+    if (window.gsap) gsap.fromTo(el, { scale: 1.6, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, duration: .35, ease: "back.out(2)" });
+    try {
+      const saved = await saveGuest(item);
+      guest.push(saved || item);
+      sentThisVisit++;
+      $("gb-status").textContent = gbUrl() ? "貼好了，大家都看得到" : "貼好了（目前只存在這台裝置）";
+    } catch (err) {
+      el.remove();
+      $("gb-status").textContent = `沒有貼成功：${err.message}。請稍後再試。`;
+    }
+  }
+
+  function bindGuest() {
+    $("gb-add-note").addEventListener("click", () => openPanel("note"));
+    $("gb-add-sticker").addEventListener("click", () => openPanel("sticker"));
+    $("gb-cancel").addEventListener("click", closePanel);
+    $("gb-cancel-2").addEventListener("click", closePanel);
+    const colors = $("gb-colors");
+    let color = NOTE_COLORS_G[0];
+    colors.replaceChildren(...NOTE_COLORS_G.map((c, i) => {
+      const b = h("button", { class: "gb-color", type: "button", style: `--c:${c}`, "aria-label": `便利貼顏色 ${i + 1}`, "aria-pressed": String(i === 0) });
+      b.addEventListener("click", () => { color = c; colors.querySelectorAll(".gb-color").forEach((x) => x.setAttribute("aria-pressed", String(x === b))); });
+      return b;
+    }));
+    $("gb-note-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = $("gb-text").value.trim();
+      if (!text) { $("gb-text").focus(); return; }
+      startPlacing({ type: "note", text, name: $("gb-name").value.trim(), color });
+      $("gb-text").value = "";
+    });
+    $("gb-stickers-list").replaceChildren(...Object.entries(STICKERS).map(([id, st]) => {
+      const b = h("button", { class: "gb-sticker", type: "button", "aria-label": `貼上「${st.label}」` }, stickerSvg(id));
+      b.addEventListener("click", () => startPlacing({ type: "sticker", sticker: id, name: $("gb-name").value.trim() }));
+      return b;
+    }));
+  }
+
+  /* ---------- 時間軸：依年代排列的年表與照片 ---------- */
+  function renderTimeline(shown) {
+    const el = $("timeline");
+    const byYear = new Map();
+    for (const it of shown) {
+      if (it.type !== "event" && it.type !== "photo") continue;
+      if (!it.year) continue;
+      if (!byYear.has(it.year)) byYear.set(it.year, { events: [], photos: [] });
+      byYear.get(it.year)[it.type === "event" ? "events" : "photos"].push(it);
+    }
+    const years = [...byYear.keys()].sort((a, b) => a - b);
+    el.replaceChildren(...years.map((y) => {
+      const g = byYear.get(y);
+      g.events.sort((a, b) => String(a.data.date_text).localeCompare(String(b.data.date_text)));
+      g.photos.sort((a, b) => String(a.data.date).localeCompare(String(b.data.date)));
+      return h("section", { class: "tl-year" },
+        h("h2", { class: "tl-y" }, y, y < 2017 ? h("small", {}, "來政大之前") : null),
+        h("div", { class: "tl-items" },
+          ...g.events.map((it) => h("button", { class: "tl-card", type: "button", "data-key": it.key, style: `--evt:${EVT_COLORS[it.data.category] || "var(--blue)"}` },
+            h("span", { class: "cat" }, `${it.data.category}・${it.data.date_text || y}`),
+            h("span", { class: "t" }, it.data.title))),
+          g.photos.length ? h("div", { class: "tl-photos" }, ...g.photos.map((it) => {
+            const img = h("img", { alt: it.data.caption, width: it.data.w, height: it.data.h, loading: "lazy", style: `aspect-ratio:${it.data.w} / ${it.data.h}` });
+            img.dataset.photo = it.data.id;
+            return h("button", { class: "tl-photo", type: "button", "data-key": it.key, "aria-label": `照片：${it.data.caption}` }, img);
+          })) : null));
+    }));
+    observeImages(el);
   }
 
   /* ---------- 篩選 ---------- */
@@ -200,45 +518,76 @@ window.Board = (() => {
     sel.addEventListener("change", () => { filter.year = sel.value; render(); });
   }
 
-  /* 頁尾：釘在軟木板上的版權頁 */
+  /* 最上面的邀請橫幅：還想對老師說什麼 */
+  function renderInvite() {
+    const L = D.links || {};
+    const el = $("board-invite");
+    const acts = [
+      L.form ? h("a", { class: "btn btn-ink btn-small", href: L.form, target: "_blank", rel: "noopener" }, "寫一則留言") : null,
+      L.photos ? h("a", { class: "btn btn-paper btn-small", href: L.photos, target: "_blank", rel: "noopener" }, "上傳照片") : null,
+    ].filter(Boolean);
+    if (!acts.length) { el.hidden = true; return; }
+    el.replaceChildren(h("div", { class: "invite-inner" },
+      h("div", { class: "invite-text" },
+        h("p", { class: "invite-q" }, "還想對老師說些什麼？"),
+        h("p", { class: "invite-d" }, L.photo_rule ? `留言和照片都還在收，整理後會更新到牆上。${L.photo_rule}` : "留言和照片都還在收，整理後會更新到牆上。")),
+      h("div", { class: "invite-acts" }, acts)));
+    el.hidden = false;
+  }
+
+  /* 頁尾：滿版的一條，製作與來源收在「展開」裡 */
   function renderFoot() {
     const F = D.copy.facts;
     const S = D.stats;
     const M = D.music && D.music.credit;
     const [y, m, d] = D.generated_at.slice(0, 10).split("-").map(Number);
     const link = (label, url) => h("a", { href: url, target: "_blank", rel: "noopener" }, label);
-    const col = (label, ...lines) => h("div", { class: "colo-col" },
-      h("h2", { class: "colo-label" }, label), ...lines.filter(Boolean).map((l) => h("p", {}, l)));
-    const top = h("button", { class: "colo-top", type: "button" }, "回到最上面");
+    const col = (label, ...lines) => h("div", { class: "foot-col" },
+      h("h2", { class: "foot-label" }, label), ...lines.filter(Boolean).map((l) => h("p", {}, l)));
+    const more = h("div", { class: "foot-more", id: "foot-more", hidden: "" },
+      col("製作", "數位內容碩士學程的學生們", `留言 ${S.people} 則・照片 ${S.photos} 張`, `資料整理到 ${y} 年 ${m} 月 ${d} 日`),
+      col("資料來源", ...F.sources.map(([label, url]) => link(label, url))),
+      M ? col("音樂", M.titles.map((t) => `〈${t}〉`).join(""), h("span", {}, `${M.author}（`, link(M.source, M.source_url), "）"), link(`授權：${M.license}`, M.license_url)) : null);
+    const toggle = h("button", { class: "foot-btn", type: "button", "aria-expanded": "false", "aria-controls": "foot-more" }, "製作與來源", h("span", { class: "caret", "aria-hidden": "true" }));
+    toggle.addEventListener("click", () => {
+      const open = more.hidden;
+      more.hidden = !open;
+      toggle.setAttribute("aria-expanded", String(open));
+      if (open) more.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    const top = h("button", { class: "foot-btn", type: "button" }, "回到最上面");
     top.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
-    $("board-foot").replaceChildren(h("div", { class: "colophon" },
-      h("p", { class: "colo-thanks" }, "謝謝您，宜秀老師"),
-      h("div", { class: "colo-grid" },
-        col("製作", "數位內容碩士學程的學生們", `留言 ${S.people} 則・照片 ${S.photos} 張`, `資料整理到 ${y} 年 ${m} 月 ${d} 日`),
-        col("資料來源", ...F.sources.map(([label, url]) => link(label, url))),
-        M ? col("音樂",
-          M.titles.map((t) => `〈${t}〉`).join(""),
-          h("span", {}, `${M.author}（`, link(M.source, M.source_url), "）"),
-          link(`授權：${M.license}`, M.license_url)) : null),
-      top));
+    $("board-foot").replaceChildren(
+      h("div", { class: "foot-bar" },
+        h("p", { class: "foot-thanks" }, "謝謝您，宜秀老師"),
+        h("p", { class: "foot-meta" }, `DCT 學生們・留言 ${S.people} 則・照片 ${S.photos} 張`),
+        h("div", { class: "foot-acts" }, toggle, top)),
+      more);
   }
 
   /* ---------- 拖拉 ---------- */
   let drag = null;
   let suppressClick = false;
 
+  let dragBound = false;
   function bindDrag(root) {
     root.addEventListener("pointerdown", (e) => {
       const pin = e.target.closest(".pin");
-      if (!pin || e.button > 0) return;
+      if (!pin || e.button > 0 || wall.placing) return;
       const key = pin.dataset.key;
       const [ox, oy] = layout[key] || [0, 0];
-      drag = { pin, key, x0: e.clientX, y0: e.clientY, ox, oy, active: false, touch: e.pointerType !== "mouse", timer: null, id: e.pointerId };
+      drag = { pin, key, x0: e.clientX, y0: e.clientY, ox, oy, active: false, touch: e.pointerType !== "mouse", timer: null, id: e.pointerId, scale: root.id === "wall-world" ? wall.s : 1 };
       if (drag.touch) {
         // 手機：長按 0.35 秒才開始拖，不然就是一般捲動
         drag.timer = setTimeout(() => { if (drag) startDrag(); }, 350);
       }
+      if (root.id === "wall-world") e.stopPropagation();
     });
+    // 手機拖動中不要讓頁面跟著捲
+    root.addEventListener("touchmove", (e) => { if (drag && drag.active) e.preventDefault(); }, { passive: false });
+    root.addEventListener("contextmenu", (e) => { if (drag) e.preventDefault(); });
+    if (dragBound) return;
+    dragBound = true;
     window.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x0;
@@ -248,8 +597,8 @@ window.Board = (() => {
         if (Math.hypot(dx, dy) < 6) return;
         startDrag();
       }
-      drag.pin.style.setProperty("--dx", `${drag.ox + dx}px`);
-      drag.pin.style.setProperty("--dy", `${drag.oy + dy}px`);
+      drag.pin.style.setProperty("--dx", `${drag.ox + dx / drag.scale}px`);
+      drag.pin.style.setProperty("--dy", `${drag.oy + dy / drag.scale}px`);
     });
     const end = (e) => {
       if (!drag || (e && e.pointerId !== drag.id)) return;
@@ -267,9 +616,6 @@ window.Board = (() => {
     };
     window.addEventListener("pointerup", end);
     window.addEventListener("pointercancel", () => cancelDrag());
-    // 手機拖動中不要讓頁面跟著捲
-    root.addEventListener("touchmove", (e) => { if (drag && drag.active) e.preventDefault(); }, { passive: false });
-    root.addEventListener("contextmenu", (e) => { if (drag) e.preventDefault(); });
   }
 
   function startDrag() {
@@ -287,7 +633,7 @@ window.Board = (() => {
   function tidy() {
     layout = {};
     saveLayout();
-    for (const pin of $("pins").querySelectorAll(".pin")) {
+    for (const pin of document.querySelectorAll("#pins .pin, #wall-world .pin")) {
       pin.style.setProperty("--dx", "0px");
       pin.style.setProperty("--dy", "0px");
     }
@@ -324,7 +670,7 @@ window.Board = (() => {
     } else if (it.type === "photo") {
       const img = h("img", { alt: d.caption, width: d.w, height: d.h });
       Yixiu.setImage(img, d);
-      openModal([h("h2", {}, d.caption), h("p", { class: "meta" }, `${d.date_label}・${d.collection}`), img]);
+      openModal([h("h2", {}, d.caption), h("p", { class: "meta" }, d.date_label), img]);
     } else if (it.type === "event") {
       openModal([
         h("h2", {}, d.title),
@@ -339,114 +685,164 @@ window.Board = (() => {
     }
   }
 
-  /* ---------- 論文議題網 ---------- */
-  const NET_COLORS = ["#ff48b0", "#0078bf", "#00838a", "#ff6c2f", "#765ba7", "#c9a800", "#1c1a22"];
+  /* ---------- 論文議題網：議題排成一圈，弧線代表兩個議題出現在同一篇論文 ---------- */
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const sv = (tag, attrs = {}) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
 
+  function radialLayout(size, pad) {
+    const topics = D.topics;
+    const c = size / 2;
+    const R = c - pad;
+    return topics.map((t, i) => {
+      const a = -Math.PI / 2 + (i / topics.length) * Math.PI * 2;
+      return { t, a, x: c + Math.cos(a) * R, y: c + Math.sin(a) * R, c };
+    });
+  }
+  function arcPath(p, q, c) {
+    // 控制點往圓心拉，弧線就會彎進圓裡
+    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+    const k = .18;
+    return `M${p.x},${p.y} Q${c + (mx - c) * k},${c + (my - c) * k} ${q.x},${q.y}`;
+  }
+
+  /* 佈告欄上那張預覽卡的小圖 */
   function miniNetwork() {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("viewBox", "0 0 240 140");
-    svg.setAttribute("aria-hidden", "true");
-    const top = D.topics.slice(0, 7);
-    const pos = top.map((t, i) => {
-      const a = (i / top.length) * Math.PI * 2;
-      return [120 + Math.cos(a) * 80, 70 + Math.sin(a) * 45];
-    });
+    const svg = sv("svg", { viewBox: "0 0 240 240", "aria-hidden": "true" });
+    const pos = radialLayout(240, 28);
+    const at = Object.fromEntries(pos.map((p) => [p.t.name, p]));
     for (const l of D.topic_links) {
-      const a = top.findIndex((t) => t.name === l.a);
-      const b = top.findIndex((t) => t.name === l.b);
-      if (a < 0 || b < 0) continue;
-      const line = document.createElementNS(ns, "line");
-      line.setAttribute("x1", pos[a][0]); line.setAttribute("y1", pos[a][1]);
-      line.setAttribute("x2", pos[b][0]); line.setAttribute("y2", pos[b][1]);
-      line.setAttribute("stroke", "#fbfaf6"); line.setAttribute("stroke-opacity", ".35"); line.setAttribute("stroke-width", Math.min(4, l.n));
-      svg.append(line);
+      const p = at[l.a], q = at[l.b];
+      if (!p || !q) continue;
+      svg.append(sv("path", { d: arcPath(p, q, 120), fill: "none", stroke: "#fbfaf6", "stroke-opacity": l.n > 1 ? .45 : .18, "stroke-width": .6 + l.n * .5 }));
     }
-    top.forEach((t, i) => {
-      const c = document.createElementNS(ns, "circle");
-      c.setAttribute("cx", pos[i][0]); c.setAttribute("cy", pos[i][1]);
-      c.setAttribute("r", 5 + Math.sqrt(t.n) * 3);
-      c.setAttribute("fill", NET_COLORS[i % NET_COLORS.length]);
-      svg.append(c);
-    });
+    pos.forEach((p, i) => svg.append(sv("circle", { cx: p.x, cy: p.y, r: 3 + Math.sqrt(p.t.n) * 1.6, fill: i === 0 ? "#ff48b0" : "#fbfaf6" })));
     return svg;
   }
 
-  function openNetwork() {
-    const list = h("ol", { class: "net-list" });
-    const title = h("h2", {}, "論文議題網");
-    const hint = h("p", { class: "net-hint" }, "圓越大代表這個議題的論文越多；兩個議題常出現在同一篇論文就會連線。點圓圈看論文，拖曳可以移動。");
-    const wrap = h("div", { class: "net-wrap" });
-    const sub = h("h3", { class: "net-sub" }, "點一個議題看論文");
-    openModal([title, hint, wrap, sub, list], true);
-    drawNetwork(wrap, (topic) => {
-      const theses = D.theses.filter((t) => t.topics.includes(topic.name)).sort((a, b) => b.year - a.year);
-      sub.textContent = `${topic.name}：${theses.length} 篇`;
-      list.replaceChildren(...theses.map((t) => h("li", {}, t.title, h("span", {}, [t.year_label, t.student].filter(Boolean).join("・")))));
-    });
-  }
+  function openNetwork(startTopic) {
+    const topics = D.topics;
+    const links = D.topic_links;
+    const max = topics[0].n;
+    const pair = [...links].sort((x, y) => y.n - x.n)[0];
+    let sel = startTopic || topics[0].name;
 
-  function drawNetwork(wrap, onPick) {
-    if (!window.d3) { wrap.textContent = "圖表元件沒有載入，請確認網路連線後重新整理。"; return; }
-    const W = 900, H = 560;
-    const nodes = D.topics.map((t, i) => ({ ...t, color: NET_COLORS[i % NET_COLORS.length] }));
-    const links = D.topic_links.map((l) => ({ source: l.a, target: l.b, n: l.n }));
-    const svg = d3.select(wrap).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("role", "img").attr("aria-label", "論文議題網");
-    const r = (d) => 14 + Math.sqrt(d.n) * 7;
-    // 先在背景算完排版再畫，畫面一出來就是攤開的樣子
-    const sim = d3.forceSimulation(nodes)
-      .force("link", d3.forceLink(links).id((d) => d.name).distance((l) => 230 - Math.min(90, l.n * 15)).strength(.25))
-      .force("charge", d3.forceManyBody().strength(-1400))
-      .force("x", d3.forceX(W / 2).strength(.06))
-      .force("y", d3.forceY(H / 2).strength(.1))
-      .force("collide", d3.forceCollide().radius((d) => r(d) + 44).strength(1))
-      .stop();
-    const clamp = (d) => { d.x = Math.max(r(d) + 50, Math.min(W - r(d) - 50, d.x)); d.y = Math.max(r(d) + 6, Math.min(H - r(d) - 28, d.y)); };
-    for (let i = 0; i < 400; i++) { sim.tick(); nodes.forEach(clamp); }
-    const link = svg.append("g").selectAll("line").data(links).join("line")
-      .attr("stroke", "#1c1a22").attr("stroke-opacity", (d) => (d.n > 1 ? .3 : .1)).attr("stroke-width", (d) => 1 + d.n * 1.2);
-    const node = svg.append("g").selectAll("g").data(nodes).join("g").style("cursor", "pointer")
-      .attr("tabindex", 0).attr("role", "button").attr("aria-label", (d) => `${d.name}，${d.n} 篇`)
-      .on("click", (e, d) => pick(d))
-      .on("keydown", (e, d) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(d); } })
-      .call(d3.drag()
-        .on("start", (e, d) => { if (!e.active) sim.alphaTarget(.3).restart(); d.fx = d.x; d.fy = d.y; })
-        .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
-        .on("end", (e, d) => { if (!e.active) sim.alphaTarget(0); d.fx = null; d.fy = null; }));
-    node.append("circle").attr("r", r).attr("fill", (d) => d.color).attr("fill-opacity", .9).attr("stroke", "#1c1a22").attr("stroke-width", 2);
-    node.append("text").text((d) => d.name).attr("text-anchor", "middle").attr("dy", (d) => r(d) + 18)
-      .attr("font-size", 17).attr("font-weight", 700).attr("fill", "#1c1a22").attr("font-family", "Noto Sans TC, sans-serif");
-    node.append("text").text((d) => d.n).attr("text-anchor", "middle").attr("dy", 6)
-      .attr("font-size", 16).attr("font-weight", 800).attr("fill", "#fff").attr("font-family", "Bricolage Grotesque, sans-serif");
-    const draw = () => {
-      nodes.forEach(clamp);
-      link.attr("x1", (d) => d.source.x).attr("y1", (d) => d.source.y).attr("x2", (d) => d.target.x).attr("y2", (d) => d.target.y);
-      node.attr("transform", (d) => `translate(${d.x},${d.y})`);
-    };
-    draw();
-    sim.on("tick", draw);
-    function pick(d) {
-      node.select("circle").attr("stroke-width", (x) => (x === d ? 5 : 2));
-      onPick(d);
+    // 左：議題排行（也是這張圖的文字版）
+    const rows = topics.map((t) => {
+      const b = h("button", { class: "net-row", type: "button", "aria-pressed": "false", "data-topic": t.name },
+        h("span", { class: "net-name" }, t.name),
+        h("span", { class: "net-bar", "aria-hidden": "true" }, h("i", { style: `width:${(t.n / max) * 100}%` })),
+        h("span", { class: "net-n" }, `${t.n} 篇`));
+      b.addEventListener("click", () => select(t.name));
+      return b;
+    });
+
+    // 右：圓形議題網
+    const size = 560;
+    const svg = sv("svg", { viewBox: `0 0 ${size} ${size}`, role: "img", "aria-label": "議題共現圖：議題排成一圈，兩個議題出現在同一篇論文就以弧線相連，線越粗代表越多篇" });
+    const pos = radialLayout(size, 120);
+    const at = Object.fromEntries(pos.map((p) => [p.t.name, p]));
+    svg.append(sv("circle", { cx: size / 2, cy: size / 2, r: size / 2 - 120, fill: "none", stroke: "#1c1a22", "stroke-opacity": .08, "stroke-dasharray": "2 6" }));
+    const arcG = sv("g");
+    const arcs = links.map((l) => {
+      const p = at[l.a], q = at[l.b];
+      const path = sv("path", { d: arcPath(p, q, size / 2), fill: "none", "stroke-linecap": "round", "stroke-width": 1 + l.n * 1.6 });
+      path.dataset.a = l.a; path.dataset.b = l.b; path.dataset.n = l.n;
+      arcG.append(path);
+      return path;
+    });
+    svg.append(arcG);
+    const nodeG = sv("g");
+    const nodes = pos.map((p) => {
+      const g = sv("g", { class: "net-node", tabindex: "0", role: "button", "aria-label": `${p.t.name}，${p.t.n} 篇` });
+      const r = 6 + Math.sqrt(p.t.n) * 2.6;
+      g.append(sv("circle", { cx: p.x, cy: p.y, r: r + 10, fill: "transparent" }));
+      g.append(sv("circle", { class: "dot", cx: p.x, cy: p.y, r }));
+      const cos = Math.cos(p.a), sin = Math.sin(p.a);
+      const lx = p.x + cos * (r + 10), ly = p.y + sin * (r + 10);
+      const anchor = cos > .2 ? "start" : cos < -.2 ? "end" : "middle";
+      const label = sv("text", { x: lx, y: ly + (Math.abs(cos) <= .2 ? (sin > 0 ? 16 : -8) : 5), "text-anchor": anchor, class: "lbl" });
+      label.textContent = p.t.name;
+      const cnt = sv("tspan", { class: "cnt", dx: "6" });
+      cnt.textContent = p.t.n;
+      label.append(cnt);
+      g.append(label);
+      g.addEventListener("click", () => select(p.t.name));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p.t.name); } });
+      g.dataset.topic = p.t.name;
+      nodeG.append(g);
+      return g;
+    });
+    svg.append(nodeG);
+
+    const detail = h("div", { class: "net-detail", "aria-live": "polite" });
+    openModal([
+      h("h2", {}, "論文議題網"),
+      h("p", { class: "net-lede" }, `老師指導的 ${D.stats.theses_total} 篇碩士論文，分成 ${topics.length} 個議題（一篇可以同時屬於好幾個）。最多論文和「${topics[0].name}」有關；最常一起出現的是「${pair.a}」×「${pair.b}」，共 ${pair.n} 篇。`),
+      h("div", { class: "net-grid" },
+        h("div", { class: "net-list", role: "group", "aria-label": "選擇議題" }, rows),
+        h("div", { class: "net-chart" }, svg, h("p", { class: "net-hint" }, "點議題看論文。線越粗，代表兩個議題一起出現在越多篇論文裡。"))),
+      detail,
+    ], true);
+
+    function select(name) {
+      sel = name;
+      const related = new Map();
+      for (const l of links) {
+        if (l.a === name) related.set(l.b, l.n);
+        if (l.b === name) related.set(l.a, l.n);
+      }
+      rows.forEach((r) => r.setAttribute("aria-pressed", String(r.dataset.topic === name)));
+      nodes.forEach((g) => {
+        const t = g.dataset.topic;
+        g.classList.toggle("on", t === name);
+        g.classList.toggle("rel", related.has(t));
+        g.classList.toggle("dim", t !== name && !related.has(t));
+      });
+      arcs.forEach((p) => {
+        const hit = p.dataset.a === name || p.dataset.b === name;
+        p.setAttribute("stroke", hit ? "#ff48b0" : "#1c1a22");
+        p.setAttribute("stroke-opacity", hit ? .85 : (Number(p.dataset.n) > 1 ? .12 : .06));
+        if (hit) arcG.append(p);
+      });
+      const theses = D.theses.filter((t) => t.topics.includes(name)).sort((x, y) => (y.year || 0) - (x.year || 0));
+      const rel = [...related.entries()].sort((x, y) => y[1] - x[1]);
+      detail.replaceChildren(
+        h("h3", { class: "net-sub" }, `${name}・${theses.length} 篇`),
+        rel.length ? h("div", { class: "net-rel" }, h("span", {}, "常一起出現："),
+          ...rel.slice(0, 6).map(([t, n]) => { const b = h("button", { class: "net-chip", type: "button" }, `${t} ${n}`); b.addEventListener("click", () => select(t)); return b; })) : null,
+        h("ol", { class: "net-theses" }, theses.map((t) => h("li", {}, h("span", { class: "tt" }, t.title),
+          h("span", { class: "tm" }, [t.year_label, t.student].filter(Boolean).join("・"))))));
     }
-    pick(nodes[0]);
+    select(sel);
   }
 
   function build(data) {
     D = data;
     items = collect();
+    renderViews();
     renderTypes();
     renderTagPanel();
     renderYears();
     renderFoot();
-    const pins = $("pins");
-    pins.addEventListener("click", (e) => {
-      if (suppressClick) return;
+    renderInvite();
+    const openFrom = (e) => {
+      if (suppressClick || wall.placing) return;
       if (e.target.closest("a")) return;
-      const pin = e.target.closest(".pin");
-      if (pin && pin.dataset.key !== "invite") open(pin.dataset.key);
-    });
-    bindDrag(pins);
+      const pin = e.target.closest("[data-key]");
+      if (pin) open(pin.dataset.key);
+    };
+    $("pins").addEventListener("click", openFrom);
+    $("wall-world").addEventListener("click", openFrom);
+    $("timeline").addEventListener("click", openFrom);
+    $("timeline").addEventListener("wheel", (e) => {
+      // 桌機：滾輪直接左右捲動時間軸
+      if (getComputedStyle($("timeline")).flexDirection !== "row") return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { $("timeline").scrollLeft += e.deltaY; e.preventDefault(); }
+    }, { passive: false });
+    bindDrag($("pins"));
+    bindDrag($("wall-world"));
+    bindWall();
+    bindGuest();
     $("tag-toggle").addEventListener("click", () => togglePanel());
     $("tidy").addEventListener("click", tidy);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("tag-panel").hidden) togglePanel(false); });
@@ -454,6 +850,7 @@ window.Board = (() => {
     $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) $("modal").close(); });
     $("tidy").hidden = Object.keys(layout).length === 0;
     render();
+    loadGuest();
     built = true;
   }
 

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=IBM+Plex+Mono:wght@400;500&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@500;700;900&display=swap">
-<link rel="stylesheet" href="css/style.css?v=0559c9dd13">
+<link rel="stylesheet" href="css/style.css?v=04b6a82eaf">
 </head>
 <body>
 
@@ -76,6 +76,7 @@
       <a href="#story" class="btn btn-pink btn-small">回顧簡報</a>
     </div>
     <div class="board-filters">
+      <div class="seg seg-view" id="view-chips" role="group" aria-label="看法"></div>
       <div class="seg" id="type-chips" role="group" aria-label="類型"></div>
       <div class="filter-more">
         <button class="filter-btn" id="tag-toggle" type="button" aria-expanded="false" aria-controls="tag-panel">主題<span class="filter-val" id="tag-current"></span><span class="caret" aria-hidden="true"></span></button>
@@ -87,8 +88,44 @@
     </div>
     <div class="tag-panel" id="tag-panel" hidden></div>
   </header>
+  <section class="board-invite" id="board-invite" aria-label="繼續留言與上傳照片" hidden></section>
   <p class="board-tip" id="board-tip">點卡片打開全文。卡片也可以拖著換位置，手機請先長按再拖。</p>
   <main class="pins" id="pins"></main>
+  <div class="wall" id="wall" hidden>
+    <div class="wall-world" id="wall-world"></div>
+    <div class="wall-tools">
+      <div class="gb-acts">
+        <button class="btn btn-pink btn-small" id="gb-add-note" type="button">＋ 貼便利貼</button>
+        <button class="btn btn-paper btn-small" id="gb-add-sticker" type="button">貼圖</button>
+      </div>
+      <p class="gb-status" id="gb-status" role="status"></p>
+      <div class="zoom">
+        <button class="zoom-btn" id="wall-out" type="button" aria-label="縮小">−</button>
+        <span class="zoom-v" id="wall-zoom">80%</span>
+        <button class="zoom-btn" id="wall-in" type="button" aria-label="放大">＋</button>
+        <button class="zoom-btn zoom-fit" id="wall-fit" type="button">全覽</button>
+      </div>
+    </div>
+    <div class="guest-panel" id="gb-panel" hidden>
+      <form class="gb-form" id="gb-note-form">
+        <label for="gb-text">想對老師說的一句話</label>
+        <textarea id="gb-text" maxlength="120" rows="3" required></textarea>
+        <label for="gb-name">署名（可以不填）</label>
+        <input id="gb-name" maxlength="20" autocomplete="nickname">
+        <div class="gb-colors" id="gb-colors" role="group" aria-label="便利貼顏色"></div>
+        <div class="gb-row">
+          <button class="btn btn-paper btn-small" id="gb-cancel" type="button">取消</button>
+          <button class="btn btn-ink btn-small" type="submit">選位置貼上</button>
+        </div>
+      </form>
+      <div class="gb-stickers" id="gb-stickers" hidden>
+        <p>選一個貼圖，再點牆上貼上去</p>
+        <div class="gb-stickers-list" id="gb-stickers-list"></div>
+        <div class="gb-row"><button class="btn btn-paper btn-small" id="gb-cancel-2" type="button">取消</button></div>
+      </div>
+    </div>
+  </div>
+  <div class="timeline" id="timeline" hidden></div>
   <p class="board-empty" id="board-empty" hidden>這個條件下沒有卡片，換個篩選看看。</p>
   <footer class="board-foot" id="board-foot"></footer>
 </section>
@@ -105,11 +142,11 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
-<script src="js/loader.js?v=0559c9dd13"></script>
-<script src="js/techbg.js?v=0559c9dd13"></script>
-<script src="js/story.js?v=0559c9dd13"></script>
-<script src="js/board.js?v=0559c9dd13"></script>
-<script src="js/room.js?v=0559c9dd13"></script>
-<script src="js/app.js?v=0559c9dd13"></script>
+<script src="js/loader.js?v=04b6a82eaf"></script>
+<script src="js/techbg.js?v=04b6a82eaf"></script>
+<script src="js/story.js?v=04b6a82eaf"></script>
+<script src="js/board.js?v=04b6a82eaf"></script>
+<script src="js/room.js?v=04b6a82eaf"></script>
+<script src="js/app.js?v=04b6a82eaf"></script>
 </body>
 </html>
