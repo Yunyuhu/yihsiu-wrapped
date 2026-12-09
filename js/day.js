@@ -1160,12 +1160,14 @@ window.Day = (() => {
         el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
       }
       const b = $("day-bubble");
+      // 對話框不要超出畫面：左右各留 12px
+      const fit = (x) => { const half = b.offsetWidth / 2, W = $("day-3d").clientWidth; return Math.max(half + 12, Math.min(W - half - 12, x)); };
       if (!b.hidden && b.dataset.track === "seat" && meet.people[0]) {
         const p = project(v3().set(CHAIR.x, 1.55, CHAIR.z));
-        b.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+        b.style.transform = `translate(${fit(p.x)}px, ${p.y}px) translate(-50%, -100%)`;
       } else if (!b.hidden) {
         const p = project(v3().set(me.x, me.y + 1.85, me.z));
-        b.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
+        b.style.transform = `translate(${fit(p.x)}px, ${p.y}px) translate(-50%, -100%)`;
       }
     }
 
@@ -1242,7 +1244,7 @@ window.Day = (() => {
     }
 
     /* ---------- 14:00 開會：同學陸陸續續進來，一位一位坐上鐵椅 ---------- */
-    const meet = { queue: [], people: [], n: 0, timer: 0, floatTimer: 0, list: [] };
+    const meet = { queue: [], people: [], n: 0, timer: 0, list: [], letters: [] };
     const CHAIR = { x: 2.0, z: -1.05, face: -1.9 };
     const DOOR = { x: -2.6, z: 1.6 };
     function student(i) {
@@ -1295,13 +1297,13 @@ window.Day = (() => {
       meet.n = 0;
       meet.list = (D.messages || []).filter((m) => m.quote || m.body);
       card(SCENES[3], "今天第 0 位");
-      hint(touch() ? "同學一位一位進來坐上鐵椅。點飄過的留言，可以讀完整一句。" : "同學一位一位進來坐上鐵椅。點飄過的留言，可以讀完整一句；按「下一站」去喝咖啡。");
-      const layer = h("div", { class: "mt-float", id: "mt-float", "aria-label": "大家的留言" });
+      hint("同學一位一位進來坐上鐵椅，談完會留下一封信，疊在房間旁邊。點信可以打開來讀；按「下一站」去喝咖啡。");
+      const pile = h("div", { class: "mt-pile", id: "mt-pile", role: "group", "aria-label": "大家留下的信" }, h("p", { class: "mt-count", id: "mt-count" }, "談完的人，會留下一封信"));
       const nextBtn = h("button", { type: "button", class: "mt-next" }, "請下一位");
       nextBtn.addEventListener("click", () => { clearTimeout(meet.timer); seatNext(); });
-      $("day-2d").append(layer, nextBtn);
+      $("day-2d").append(pile, nextBtn);
+      meet.letters = [];
       spawnQueue();
-      floatLoop();
       meet.timer = setTimeout(seatNext, reducedMotion() ? 200 : 900);
     }
     function spawnQueue() {
@@ -1321,6 +1323,7 @@ window.Day = (() => {
       // 上一位起身離開
       const prev = meet.people.shift();
       if (prev) {
+        makeLetter(prev.userData.msg);
         prev.userData.sit = false;
         prev.position.y = 0;
         hideSeatBubble();
@@ -1358,24 +1361,56 @@ window.Day = (() => {
       b.classList.remove("seat");
       delete b.dataset.track;
     }
-    /* 很多留言像對話一樣往上飄 */
-    function floatLoop() {
-      if (mode !== "meeting" || !running) return;
-      const layer = $("mt-float");
-      if (!layer) return;
-      const list = meet.list;
-      const m = list[Math.floor(Math.random() * list.length)];
-      if (m && layer.childElementCount < (innerWidth < 600 ? 4 : 8)) {
-        const right = Math.random() < .5;
-        const b = h("button", { type: "button", class: `mt-msg${right ? " r" : ""}` }, m.quote || m.body.slice(0, 40));
-        b.style.left = `${(right ? 52 : 4) + Math.random() * 38}%`;
-        b.addEventListener("click", () => note(`<b>${m.name}${m.subtitle ? `・${m.subtitle}` : ""}</b>${m.body.length > 160 ? m.body.slice(0, 160) + "…" : m.body}`, 7000));
-        layer.append(b);
-        if (reducedMotion()) { b.style.opacity = ".9"; b.style.bottom = `${20 + Math.random() * 50}%`; setTimeout(() => b.remove(), 9000); }
-        else gsap.fromTo(b, { y: 0 }, { y: -innerHeight * .75, duration: 14 + Math.random() * 6, ease: "none", onComplete: () => b.remove(),
-          onUpdate() { const k = this.progress(); b.style.opacity = String(Math.min(1, k * 6, (1 - k) * 4) * .92); } });
+    /* 對話摺成一封信，飛到房間旁邊疊起來；點信可以讀 */
+    function makeLetter(m) {
+      const pile = $("mt-pile");
+      if (!pile || !m || meet.letters.includes(m)) return;
+      meet.letters.push(m);
+      const k = meet.letters.length;
+      const tones = ["#fffaf0", "#eef3f6", "#fbe9e2", "#f3f0dc"];
+      const env = h("button", { type: "button", class: "mt-letter", "aria-label": `${m.name} 留下的信，點開來讀` },
+        h("span", { class: "to" }, "給宜秀老師"), h("span", { class: "from" }, m.name));
+      env.style.background = tones[k % tones.length];
+      env.addEventListener("click", (e) => { e.stopPropagation(); readLetter(meet.letters.indexOf(m)); });
+      pile.append(env);
+      const home = { x: Math.round(Math.random() * 24 - 12), y: -Math.min(k - 1, 16) * 7, rotation: +(Math.random() * 18 - 9).toFixed(1) };
+      gsap.set(env, home);
+      $("mt-count").textContent = `收到 ${k} 封信`;
+      const b = $("day-bubble");
+      if (!b.hidden && !reducedMotion()) {
+        const from = b.getBoundingClientRect(), to = env.getBoundingClientRect();
+        gsap.from(env, { x: home.x + from.left + from.width / 2 - (to.left + to.width / 2), y: home.y + from.top + from.height / 2 - (to.top + to.height / 2),
+          scale: .3, rotation: -40, duration: .9, ease: "power2.inOut" });
+        gsap.fromTo(pile, { scale: 1 }, { scale: 1.04, duration: .15, yoyo: true, repeat: 1, delay: .85 });
       }
-      meet.floatTimer = setTimeout(floatLoop, reducedMotion() ? 4000 : innerWidth < 600 ? 2600 : 1500);
+      const all = pile.querySelectorAll(".mt-letter");
+      if (all.length > 24) all[0].remove();
+    }
+    function readLetter(i) {
+      const m = meet.letters[i];
+      if (!m) return;
+      document.querySelectorAll(".mt-read").forEach((x) => x.remove());
+      const close = h("button", { type: "button", class: "mt-read-x", "aria-label": "把信收起來" }, "×");
+      const prev = h("button", { type: "button", class: "mt-read-nav" }, "上一封");
+      const nxt = h("button", { type: "button", class: "mt-read-nav" }, "下一封");
+      prev.disabled = i <= 0;
+      nxt.disabled = i >= meet.letters.length - 1;
+      prev.addEventListener("click", () => readLetter(i - 1));
+      nxt.addEventListener("click", () => readLetter(i + 1));
+      const paper = h("article", { class: "mt-paper" },
+        h("p", { class: "mt-paper-to" }, "宜秀老師："),
+        h("p", { class: "mt-paper-body" }, m.body),
+        h("p", { class: "mt-paper-from" }, `— ${m.name}${m.subtitle ? `（${m.subtitle}）` : ""}`),
+        h("div", { class: "mt-paper-nav" }, prev, h("span", {}, `${i + 1}／${meet.letters.length}`), nxt), close);
+      const wrap = h("div", { class: "mt-read", role: "dialog", "aria-label": `${m.name} 的信` }, paper);
+      const shut = () => { wrap.remove(); document.removeEventListener("keydown", esc); };
+      const esc = (e) => { if (e.key === "Escape") shut(); };
+      wrap.addEventListener("click", (e) => { if (e.target === wrap) shut(); });
+      close.addEventListener("click", shut);
+      document.addEventListener("keydown", esc);
+      $("day").append(wrap);
+      close.focus();
+      if (!reducedMotion()) gsap.from(paper, { scale: .3, rotation: -8, autoAlpha: 0, duration: .45, ease: "back.out(1.6)" });
     }
     function sitPose(t) {
       fig.root.position.set(me.x, me.y, me.z);
@@ -1395,7 +1430,7 @@ window.Day = (() => {
     }
     function meetingStop() {
       clearTimeout(meet.timer);
-      clearTimeout(meet.floatTimer);
+      document.querySelectorAll(".mt-read").forEach((x) => x.remove());
       for (const g of meet.people.concat(meet.queue)) { gsap.killTweensOf(g.position); room.remove(g); }
       meet.people = []; meet.queue = [];
       hideSeatBubble();
@@ -1409,10 +1444,8 @@ window.Day = (() => {
       if (busy) return;
       busy = true;
       clearTimeout(meet.timer);
-      clearTimeout(meet.floatTimer);
+      if (meet.people[0] && meet.people[0].userData.sit) makeLetter(meet.people[0].userData.msg);
       hideSeatBubble();
-      const fl = $("mt-float");
-      if (fl) gsap.to(fl, { autoAlpha: 0, duration: .4 });
       if (!ok || reducedMotion()) { go(4, { from: "coffee" }); return; }
       const mug = v3();
       cupsGroup.localToWorld(mug.set(.22, .15, -.18));
