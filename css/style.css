@@ -1111,7 +1111,7 @@ a { color: inherit; }
   position: relative;
   isolation: isolate;
   height: max(520px, calc(100dvh - 230px));
-  margin: 16px var(--gutter-r) 32px var(--gutter-l);
+  margin: 12px var(--gutter-r) 16px var(--gutter-l);
   border-radius: 12px;
   overflow: hidden;
   background: rgba(0, 0, 0, .06);

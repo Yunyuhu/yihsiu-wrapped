@@ -196,7 +196,7 @@ window.Board = (() => {
       // 一開始：差不多看得到三欄，從中間上方開始
       wall.s = clamp(r.width / (340 * 3.2), .45, .95);
       wall.x = (r.width - wall.w * wall.s) / 2;
-      wall.y = 24;
+      wall.y = 12;
     }
     applyWall();
   }
@@ -215,15 +215,17 @@ window.Board = (() => {
       world.append(el);
       return el;
     });
-    const colH = Array(cols).fill(80);
+    // 牆的外圍只留一點邊，下方多留一條給工具列
+    const M = 28, MB = 72;
+    const colH = Array(cols).fill(M);
     for (const el of els) {
       const c = colH.indexOf(Math.min(...colH));
-      el.style.left = `${80 + c * (COLW + GAP) + (COLW - el.offsetWidth) / 2}px`;
+      el.style.left = `${M + c * (COLW + GAP) + (COLW - el.offsetWidth) / 2}px`;
       el.style.top = `${colH[c]}px`;
       colH[c] += el.offsetHeight + GAP;
     }
-    wall.w = 160 + cols * (COLW + GAP) - GAP;
-    wall.h = Math.max(...colH) + 80;
+    wall.w = M * 2 + cols * (COLW + GAP) - GAP;
+    wall.h = Math.max(...colH) - GAP + MB;
     world.style.width = `${wall.w}px`;
     world.style.height = `${wall.h}px`;
     renderGuest();
