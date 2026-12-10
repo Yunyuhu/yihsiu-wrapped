@@ -138,7 +138,6 @@ window.Day = (() => {
       ab.setAttribute("aria-pressed", String(auto));
       ab.textContent = auto ? "自動播放" : "自己逛";
       $("day").dataset.mode = auto ? "auto" : "explore";
-      if (lastSay) headline(lastSay);
     };
     syncAuto();
     ab.addEventListener("click", () => { auto = !auto; try { localStorage.setItem("day-auto", auto ? "1" : "0"); } catch { /* 無痕 */ } syncAuto(); if (auto) autoNext(5000); else clearTimeout(autoTimer); });
@@ -169,39 +168,16 @@ window.Day = (() => {
       li.classList.toggle("todo", !!SCENES[i].todo);
     });
   }
-  function card(scene, title) {
+  /* 左上角：現在幾點 */
+  function card(scene) {
     const el = $("day-card");
-    el.innerHTML = `<span class="k">${scene.time}</span>${title ? `<span class="v">${title}</span>` : ""}`;
+    el.textContent = scene.time;
     if (reducedMotion()) return;
-    gsap.fromTo(el, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: .5, ease: "back.out(2)" });
+    gsap.fromTo(el, { autoAlpha: 0, y: -8 }, { autoAlpha: 1, y: 0, duration: .4, ease: "power2.out", overwrite: true });
   }
   const hint = (text) => { $("day-hint").textContent = text; };
-  let lastSay = "";
-  /* 左上角的標題：學生平常跟老師講話的口氣，接在大數字後面像回一句話。不要重複數字、不要對仗。
-     [自動播放, 自己逛] */
-  function sayText(key) {
-    const F = D.copy.facts || {};
-    const T = {
-      gate: ["老師，您也太早到了吧", "按一下車子試試"],
-      desk: ["", "這間房間藏了 6 個彩蛋"],
-      cal: [`每週 ${F.pages_per_week || 80} 頁，我們真的有讀`, "這間房間藏了 6 個彩蛋"],
-      vr: ["老師，我們真的都畢業了", "您還記得哪一本？"],
-      honors: ["這些您大概不會自己說", "這些您大概不會自己說"],
-      trophies: ["這些外號，真的是學生取的", "猜猜看，哪個是誰取的"],
-      places: ["找老師，先看這三個地方", "影子跑很快，抓抓看"],
-      placesDone: ["那天您不好意思點的歌", "點一首來聽"],
-      photos: ["那時候大家都好年輕", "滾快一點，照片會噴出來"],
-      meeting: ["不好意思當面說的，寫在這裡", "點一句，讀整封信"],
-    }[key] || ["", ""];
-    return auto ? T[0] : T[1];
-  }
-  function headline(key) {
-    lastSay = key;
-    const s = SCENES[current];
-    if (s) card(s, sayText(key));
-  }
   /* 段和段之間的過渡，全部用同一套：一層和場景同色的紙淡進來 → 數字彈出來、從 0 數上去 → 螢光筆畫過
-     → 數字縮小飛到左上角變成標題，紙淡掉。只動 transform 和 opacity，才會順。
+     → 數字往上飄一點、和紙一起淡掉。只動 transform 和 opacity，才會順。
      cover：畫面被紙蓋滿的那一刻（換場景藏在這裡）；reveal：紙開始淡掉的那一刻。 */
   const PUNCH = {
     gate: () => ({ k: "清晨 5 點起床", n: 7, unit: "點就到學校" }),
@@ -235,19 +211,13 @@ window.Day = (() => {
     tl.to(hl, { scaleX: 1, duration: .4, ease: "power2.inOut" }, o.word ? .75 : 1.1)
       .call(() => Sfx.play("pop"), null, o.word ? .8 : 1.15)
       .call(() => {
-        // 飛到左上角，變成這一段的標題
-        const a = inn.getBoundingClientRect(), b = $("day-card").getBoundingClientRect();
-        const k = Math.max(.12, 40 / Math.max(40, a.height));
-        gsap.set(inn, { transformOrigin: "0 0" });
-        gsap.to(inn, { x: b.left - a.left, y: b.top + 14 - a.top, scale: k, duration: .6, ease: "power3.inOut" });
-        gsap.to(inn, { opacity: 0, duration: .22, delay: .36, ease: "none" });
+        // 往上飄一點淡掉
+        gsap.to(inn, { y: -36, scale: .95, opacity: 0, duration: .4, ease: "power2.in" });
         gsap.to(bg, { opacity: 0, duration: .55, delay: .08, ease: "power1.inOut" });
         gsap.delayedCall(.68, () => el.remove());
         el.style.pointerEvents = "none";
         punchTL = null;
         if (reveal) reveal();
-        // 標題等數字飛到了才出現，不要兩行字疊在一起
-        gsap.fromTo("#day-card", { autoAlpha: 0, y: 0 }, { autoAlpha: 1, duration: .3, delay: .42, overwrite: true });
       }, null, o.word ? 1.55 : 1.85);
     el.addEventListener("pointerdown", () => tl.timeScale(2.5));   // 點一下快轉
   }
@@ -348,12 +318,12 @@ window.Day = (() => {
     const leaving = SCENES[current];
     if (leaving) leave(leaving);
     current = i;
-    lastSay = "";
     if (opts.from !== "punch") clearPunch();
     fadeBg();
     clearNote();          // 上一站的彩蛋和小卡片，不要帶到下一站
     const s = SCENES[i];
     setPlan();
+    card(s);
     $("day").dataset.scene = s.slug;
     if (history.replaceState && location.hash !== `#day-${s.slug}`) history.replaceState(null, "", `#day-${s.slug}`);
     $("day-fx").querySelectorAll(".fx-paper, .fx-dialog").forEach((el) => { if (!gsap.isTweening(el)) el.remove(); });
@@ -1078,7 +1048,6 @@ window.Day = (() => {
       campus.visible = true;
       room.visible = false;
       parked = false;
-      headline("gate");
       hint("點車子按喇叭；點研究大樓，走進去");
       const C = (x, y, z) => v3().set(CAMPUS_X + x, y, z);
       car.position.set(-21, 0, 13.8);
@@ -1092,7 +1061,7 @@ window.Day = (() => {
       // 出門時綿綿細雨、天色矇矓；離學校越近，天越晴
       const sky = { w: reducedMotion() ? 0 : 1 };
       applyWeather(sky.w);
-      gateTL = gsap.timeline({ paused: !started, onComplete: () => { parked = true; later(.1, () => punch("gate", { reveal: () => { headline("gate"); autoNext(60); } })); } })
+      gateTL = gsap.timeline({ paused: !started, onComplete: () => { parked = true; later(.1, () => punch("gate", { reveal: () => autoNext(60) })); } })
         .call(() => { if (sky.w > 0) Sfx.play("rain"); }, null, 0)
         .to(sky, { w: 0, duration: 2.8, ease: "sine.inOut", onUpdate: () => applyWeather(sky.w) }, .5)
         .to(car.position, { x: 5.8, duration: 2.8, ease: "power1.inOut" }, .2)
@@ -1188,7 +1157,6 @@ window.Day = (() => {
       cam.tx = 0; cam.tz = -.2;
       cam.ox = 0; cam.oz = 0; cam.k = 1;
       resetGrowth();
-      headline("desk");
       hint("房間裡的東西都可以點；點筆電，看老師的螢幕");
       if (reducedMotion()) { fig.root.visible = true; sitDown(); autoNext(2500); return; }
       planeIn();
@@ -1255,7 +1223,6 @@ window.Day = (() => {
         hci.addEventListener("click", hit);
         hci.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hit(e); } });
       }
-      if (flow) headline("cal");
       let closed = false;
       const done = () => {
         if (closed) return;
@@ -1264,7 +1231,6 @@ window.Day = (() => {
         if (!flow || mode !== "desk") return;
         moveCam(isoPos(), v3().set(cam.tx, cam.ty, cam.tz), .8, () => {
           chase = null;
-          if (!auto) headline("desk");   // 自己逛：留在房間裡，換你點
         });
         if (!auto) return;
         // 自動播放：鏡頭往後退的同時，老師快步走到桌邊坐下、打開電腦
@@ -1329,7 +1295,7 @@ window.Day = (() => {
       const host = $("day-3d"), W = host.clientWidth, H = host.clientHeight;
       if (!W || !H) return null;
       const tall = W < 760 && H > W, low = !tall && H < 560;
-      const head = $("day-card").offsetTop + (tall ? 52 : 72);   // 左上角標題佔掉的高度
+      const head = $("day-card").offsetTop + 34;   // 左上角時間佔掉的高度
       const box = tall ? { l: 6, r: W - 6, t: head + 12, b: H * .56 }
         : low ? { l: 16, r: W * .56, t: head + 4, b: H + 20 }
           : { l: 24, r: W - 24, t: Math.max(84, head - 14), b: H + 14 };
@@ -1956,7 +1922,6 @@ window.Day = (() => {
       cam.tx = -1.1; cam.tz = .1;
       dusk.v = 0;
       applyNight(0);
-      headline("meeting");
       hint("點一句話，讀整封信；點門外的桃樹看看");
       resetGrowth();
       Object.assign(meet, { list: (D.messages || []).filter((m) => m.quote || m.body), grown: 0, done: false });
@@ -2211,7 +2176,6 @@ window.Day = (() => {
       mode = "off";
     }
     function fallback() {
-      card(SCENES[current], "老師打開研究大樓 813 的門");
       $("day-2d").innerHTML = `<div class="day-flat"><p>清晨 5 點起床，7 點開車到學校，研究大樓 813 的門打開了。</p><p>白板上寫著今天的行程，桌上放著一疊 321。今天，換我們交給您。</p></div>`;
       hint("按「下一站」出發。");
     }
@@ -2264,7 +2228,6 @@ window.Day = (() => {
           </div>
           <aside class="kg-panel" id="kg-panel" aria-live="polite"></aside>
         </section>`;
-      headline("vr");
       hint("點議題看論文；點小圓點，看是哪一篇；議題可以拖著走");
       busy = false;
       alive = true; sel = -1; lastTouch = 0; tourAt = now();
@@ -2598,7 +2561,6 @@ window.Day = (() => {
             <span class="tr-ico">${ICON[x.kind]}</span><b>${x.t}</b></button>`).join("")}</div>
           <div class="tr-toast" id="tr-toast" aria-live="polite"></div>
         </section>`;
-      headline("honors");
       hint(`${nick.length} 個稱號、${ach.length} 個隱藏成就；點獎章，看是誰給的`);
       document.querySelectorAll(".tr-medal").forEach((b) => b.addEventListener("click", (e) => { ripple(e.clientX, e.clientY); unlock(+b.dataset.i, true); }));
       busy = false;
@@ -2607,7 +2569,7 @@ window.Day = (() => {
       gsap.set("#tr-grid", { autoAlpha: 0 });
       if (reducedMotion()) {
         dots.forEach((d) => d.remove());
-        tl = gsap.timeline().call(() => { $("tr-hon").hidden = true; gsap.set("#tr-grid", { autoAlpha: 1 }); medals.forEach((m) => m.classList.add("on")); headline("trophies"); toast(0); }, null, 5);
+        tl = gsap.timeline().call(() => { $("tr-hon").hidden = true; gsap.set("#tr-grid", { autoAlpha: 1 }); medals.forEach((m) => m.classList.add("on")); toast(0); }, null, 5);
         autoNext(11000);
         return;
       }
@@ -2628,7 +2590,6 @@ window.Day = (() => {
       const b0 = hold + (auto ? 1.7 : 3);
       tl.to(cs, { scale: 0, rotate: 20, duration: .3, stagger: .06, ease: "back.in(1.8)" }, b0)
         .to(".tr-award", { scale: .8, autoAlpha: 0, duration: .25 }, b0)
-        .call(() => headline("trophies"), null, b0 + .35)
         .set("#tr-grid", { autoAlpha: 1 }, b0 + .4)
         .fromTo(medals, { scale: .2, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, stagger: .02, duration: .35, ease: "back.out(2)" }, b0 + .4);
       if (!auto) { tl.call(() => unlock(0), null, b0 + 1.2); return; }
@@ -2721,7 +2682,6 @@ window.Day = (() => {
           <div class="pz-cam" id="pz-cam">${CAMERA}<span class="pz-speed" id="pz-speed" aria-hidden="true"></span></div>
           <div class="pz-view" id="pz-view" role="dialog" aria-label="照片大圖" hidden><button type="button" class="pz-close" aria-label="關閉大圖">×</button><img alt=""><p></p></div>
         </section>`;
-      headline("photos");
       hint("往下滾或滑一下，拍立得吐得更快；點照片看大圖");
       const sc = $("pz-scene");
       $("pz-view").addEventListener("click", (e) => { if (e.target === e.currentTarget || e.target.closest(".pz-close")) closeView(); });
@@ -2960,7 +2920,6 @@ window.Day = (() => {
             <p class="sh-from" id="sh-from">— ${(D.copy.ktv || {}).from || ""}</p>
           </div>
         </section>`;
-      headline("places");
       hint("每抓到一次，老師口袋就掉出一段歌單");
       $("sh-shadow").addEventListener("click", (e) => { ripple(e.clientX, e.clientY); catchIt(false); });
       played = new Set();
@@ -3047,7 +3006,6 @@ window.Day = (() => {
             gsap.fromTo(q, { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: .4, ease: "back.out(2)" });
           }
           if (!auto) egg("places", "歌單拼好了", `${places.map((x) => x.place).join("、")}都找到了。口袋裡的歌單全部攤開了，點一首，到 YouTube 聽。`, 7000);
-          headline("placesDone");
           autoNext(3000);
         }, auto ? 1300 : 1700);
       } else later(() => { if (alive()) run(); }, auto ? 1500 : 3800);
@@ -3303,7 +3261,6 @@ window.Day = (() => {
     enter(s) {
       $("day-3d").style.opacity = "0";
       busy = false;
-      card(s, s.label);
       const text = {
         meeting: "同學陸陸續續進來，一位一位坐上那張鐵椅；有些是背影，有些是剪影，留言像很多段對話一樣飄出來。",
         coffee: "掉進咖啡裡：底片顆粒、襯線字，照片一張張沖洗出來。",
