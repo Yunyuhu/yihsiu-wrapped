@@ -1262,3 +1262,7 @@
 .pz-img::after { content: ""; position: absolute; inset: 0; background: #1d1712; transition: opacity 1.2s ease; }
 .pz-photo.dev .pz-img::after { opacity: 0; }
 .fx-vf i { will-change: transform; }
+
+/* ===================== v15 ===================== */
+/* 左上角的標題：手寫字，像學生寫的 */
+.day-card .v { font-family: "LXGW WenKai TC", "Noto Sans TC", sans-serif; }

@@ -171,26 +171,27 @@ window.Day = (() => {
   }
   function card(scene, title) {
     const el = $("day-card");
-    el.innerHTML = `<span class="k">${scene.time}・${scene.label}</span>${title ? `<span class="v">${title}</span>` : ""}`;
+    el.innerHTML = `<span class="k">${scene.time}</span>${title ? `<span class="v">${title}</span>` : ""}`;
     if (reducedMotion()) return;
     gsap.fromTo(el, { autoAlpha: 0, y: -12 }, { autoAlpha: 1, y: 0, duration: .5, ease: "back.out(2)" });
   }
   const hint = (text) => { $("day-hint").textContent = text; };
   let lastSay = "";
+  /* 左上角的標題：學生平常跟老師講話的口氣，接在大數字後面像回一句話。不要重複數字、不要對仗。
+     [自動播放, 自己逛] */
   function sayText(key) {
-    const F = D.copy.facts || {}, st = D.stats || {};
-    const nicks = (D.copy.nicknames || []).filter((n) => msgOf(n.name)).map((n) => n.word);
+    const F = D.copy.facts || {};
     const T = {
-      gate: ["早上 7 點，到學校", "按一下車子：叭叭！"],
-      desk: ["", "行事曆、書架、時鐘，都藏了東西"],
-      cal: [`${F.semesters} 個學期，${F.course_records} 門課`, "行事曆、書架、時鐘，都藏了東西"],
-      vr: [`${st.theses_total} 篇論文，${(D.topics || []).length} 個議題`, "點一個議題，看它的論文"],
-      honors: [(F.honors || []).length > 2 ? `${F.honors[0][0]} ${F.honors[0][1]}，${F.honors[2][0]} ${F.honors[2][1]}` : "這十年的成績", "這十年的成績"],
-      trophies: [nicks.length > 1 ? `${nicks[0]}、${nicks[1]}，都是學生給的稱號` : "學生給老師的稱號", "點獎章，看是誰給的"],
-      places: ["老師在哪裡？", "點影子，抓住老師"],
-      placesDone: ["口袋裡那張沒拿出來的歌單", "點一首歌，到 YouTube 聽"],
-      photos: [`${(D.photos || []).length} 張一起拍的照片`, "往下滾，拍立得吐得更快"],
-      meeting: [`${st.people} 位學生，${(st.chars || 0).toLocaleString("zh-TW")} 個字`, "點一句話，讀整封信"],
+      gate: ["老師，您也太早到了吧", "按一下車子試試"],
+      desk: ["", "這間房間藏了 6 個彩蛋"],
+      cal: [`每週 ${F.pages_per_week || 80} 頁，我們真的有讀`, "這間房間藏了 6 個彩蛋"],
+      vr: ["老師，我們真的都畢業了", "您還記得哪一本？"],
+      honors: ["這些您大概不會自己說", "這些您大概不會自己說"],
+      trophies: ["這些外號，真的是學生取的", "猜猜看，哪個是誰取的"],
+      places: ["找老師，先看這三個地方", "影子跑很快，抓抓看"],
+      placesDone: ["那天您不好意思點的歌", "點一首來聽"],
+      photos: ["那時候大家都好年輕", "滾快一點，照片會噴出來"],
+      meeting: ["不好意思當面說的，寫在這裡", "點一句，讀整封信"],
     }[key] || ["", ""];
     return auto ? T[0] : T[1];
   }
