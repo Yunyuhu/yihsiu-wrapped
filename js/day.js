@@ -1,7 +1,7 @@
 /* 「813 的一天」：宜秀老師在政大的一天，每一段都在一個畫面裡自動播放，也可以動手玩。
-   07:00 學校門口（3D）→ 09:00 書桌打開電腦（3D）→ 鑽進螢幕 → 11:00 VR 知識網 → 摘下眼鏡
-   → 14:00 開會，對話摺成信（3D）→ 掉進咖啡 → 16:30 照片自動輪播 → 快門 → 17:30 常出沒的地點（躲貓貓）
-   → 19:00 KTV → 熄燈 → 22:00 晚安（煙火與片尾名單）。 */
+   07:00 學校門口（3D）→ 09:00 書桌打開筆電（3D）→ 11:00 同一台筆電上的論文地圖 → 12:30 稱號與成就
+   → 14:00 開會，對話摺成信（3D）→ 16:30 照片自動輪播 → 17:30 常出沒的地點（躲貓貓，找回歌單）
+   → 熄燈 → 22:00 晚安（煙火與片尾名單）。 */
 window.Day = (() => {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -205,6 +205,14 @@ window.Day = (() => {
     note.t = setTimeout(() => gsap.to(el, { autoAlpha: 0, duration: .25, onComplete: () => { el.hidden = true; } }), ms);
   }
 
+  function clearNote() {
+    const el = $("day-note");
+    clearTimeout(note.t);
+    if (!el || el.hidden) return;
+    gsap.killTweensOf(el);
+    el.hidden = true;
+  }
+
   function onKey(e) {
     if (!active || e.metaKey || e.ctrlKey || e.altKey) return;
     const s = SCENES[current];
@@ -267,13 +275,14 @@ window.Day = (() => {
     if (leaving) leave(leaving);
     current = i;
     lastSay = "";
+    clearNote();          // 上一站的彩蛋和小卡片，不要帶到下一站
     const s = SCENES[i];
     setPlan();
     $("day").dataset.scene = s.slug;
     if (history.replaceState && location.hash !== `#day-${s.slug}`) history.replaceState(null, "", `#day-${s.slug}`);
     $("day-fx").querySelectorAll(".fx-paper, .fx-dialog").forEach((el) => { if (!gsap.isTweening(el)) el.remove(); });
     if (["gate", "desk", "meeting"].includes(s.slug)) World.enter(opts);
-    else if (s.slug === "vr") VR.enter(opts);
+    else if (s.slug === "vr") { World.enter(opts); VR.enter(opts); }
     else if (s.slug === "trophies") Trophies.enter(opts);
     else if (s.slug === "photos") Photos.enter(opts);
     else if (s.slug === "places") Places.enter(opts);
@@ -283,7 +292,7 @@ window.Day = (() => {
   }
   function leave(s) {
     if (["gate", "desk", "meeting"].includes(s.slug)) World.pause();
-    if (s.slug === "vr") VR.leave();
+    if (s.slug === "vr") { VR.leave(); World.pause(); }
     if (s.slug === "trophies") Trophies.leave();
     if (s.slug === "photos") Photos.leave();
     if (s.slug === "places") Places.leave();
@@ -369,6 +378,7 @@ window.Day = (() => {
     function hotspot(group, info) {
       group.traverse((o) => { if (o.isMesh) o.userData.hot = group; });
       group.userData.info = info;
+      group.userData.base = group.scale.clone();   // 有些東西本來就不是 1 倍（筆電是 .2），放大縮小都要乘上它
       hot.push(group);
       return group;
     }
@@ -542,7 +552,7 @@ window.Day = (() => {
       const clockG = new T.Group();
       clockG.position.set(-.5, 2.25, -2.58);
       cy(clockG, .27, .27, .05, COL.navy, 0, 0, 0, 32).rotation.x = Math.PI / 2;
-      face(clockG, .48, .48, clockTex, 0, 0, .03);
+      face(clockG, .48, .48, clockTex, 0, 0, .03).material.transparent = true;
       room.add(hotspot(clockG, { label: "時鐘", stand: [-.5, -1.55], act: clockAct }));
       // 行事曆：09:00 老師進門先看一眼
       const cal = new T.Group();
@@ -1032,7 +1042,18 @@ window.Day = (() => {
     }
 
     /* ---------- 09:00 書桌：老師坐下來，打開電腦 ---------- */
-    let deskTL = null;
+    let deskTL = null, camTween = null, deskQ = [];
+    const q = (tw) => { deskQ.push(tw); return tw; };
+    const later = (sec, fn) => q(gsap.delayedCall(sec, fn));
+    function clearDesk() {
+      if (deskTL) { deskTL.kill(); deskTL = null; }
+      if (camTween) { camTween.kill(); camTween = null; }
+      deskQ.forEach((t) => t.kill());
+      deskQ = [];
+      intro = null;
+      me.target = null; me.arrive = null;
+      document.querySelectorAll(".cal-pop, .fx-blink").forEach((x) => x.remove());
+    }
     function isoPos() {
       const az = cam.az, pol = cam.pol;
       return v3().set(cam.tx + cam.dist * Math.sin(pol) * Math.sin(az), cam.ty + cam.dist * Math.cos(pol), cam.tz + cam.dist * Math.sin(pol) * Math.cos(az));
@@ -1047,7 +1068,9 @@ window.Day = (() => {
         camera.position.lerpVectors(from, toPos, k);
         camera.lookAt(look.clone().lerp(toLook, k));
       };
-      return gsap.to(o, { k: 1, duration: dur, ease: "none", onComplete: () => { if (done) done(); } });
+      if (camTween) camTween.kill();
+      camTween = gsap.to(o, { k: 1, duration: dur, ease: "none", onComplete: () => { camTween = null; if (done) done(); } });
+      return camTween;
     }
     function deskStart() {
       if (campus) campus.visible = false;
@@ -1056,6 +1079,7 @@ window.Day = (() => {
       lights("morning");
       setClock(9, 0);
       officeChair.rotation.y = Math.PI;
+      cam.ty = .6;
       stack.userData.ring.visible = false;
       laptopReal.lid.rotation.x = LID_CLOSED;
       laptopReal.screen.material.opacity = 0;
@@ -1066,8 +1090,8 @@ window.Day = (() => {
       cam.ox = 0; cam.oz = 0; cam.k = 1;
       resetGrowth();
       headline("desk");
-      hint("房間裡的東西都可以點；點筆電鑽進螢幕");
-      if (reducedMotion()) { fig.root.visible = true; sitDown(); return; }
+      hint("房間裡的東西都可以點；點筆電，看老師的螢幕");
+      if (reducedMotion()) { fig.root.visible = true; sitDown(); autoNext(2500); return; }
       planeIn();
     }
     /* 紙飛機從窗外飛進來，停在書桌上 */
@@ -1100,7 +1124,7 @@ window.Day = (() => {
     function doorAndWalk() {
       fig.root.visible = true;
       Sfx.play("door");
-      gsap.timeline().to(doorG.rotation, { y: -1.4, duration: .6, ease: "power2.out" }).to(doorG.rotation, { y: 0, duration: .7, ease: "bounce.out" }, 2.4);
+      q(gsap.timeline().to(doorG.rotation, { y: -1.4, duration: .6, ease: "power2.out" }).to(doorG.rotation, { y: 0, duration: .7, ease: "bounce.out" }, 2.4));
       let looked = false;
       const look = () => {
         if (looked || mode !== "desk") return;
@@ -1110,7 +1134,7 @@ window.Day = (() => {
         calendarShow(true);
       };
       intro = { x: -2.3, z: 1.25, done: look };
-      setTimeout(look, 4200);
+      later(4.2, look);
     }
     /* 行事曆：翻過 18 個學期，再列出開過的課 */
     function calendarShow(flow) {
@@ -1124,8 +1148,15 @@ window.Day = (() => {
       pop.innerHTML = `<div class="cal-card"><div class="cal-head">行事曆</div>
         <div class="cal-page"><span class="cal-sem" id="cal-sem">${years[0]}</span><span class="cal-n" id="cal-n">第 1 學期</span></div>
         <div class="cal-list" id="cal-list"><p class="cal-total">${F.semesters} 個學期・${F.course_records} 門次的課</p>
-          ${top.map(([n, c]) => `<div class="cal-row"><span>${n}</span><i style="--w:${(c / max) * 100}%"></i><b>${c}</b></div>`).join("")}</div></div>`;
+          ${top.map(([n, c]) => `<div class="cal-row"${/人機互動/.test(n) ? ' id="cal-hci" role="button" tabindex="0"' : ""}><span>${n}</span><i style="--w:${(c / max) * 100}%"></i><b>${c}</b></div>`).join("")}</div></div>`;
       $("day").append(pop);
+      // 彩蛋：人機互動的課，第一件事就是不能說「很直覺」
+      const hci = $("cal-hci"), E = (D.copy.eggs || {}).intuitive;
+      if (hci && E && msgOf(E.name)) {
+        const hit = (e) => { e.stopPropagation(); egg("intuitive", "人機互動第一課", `「${E.text}」— ${E.name}`); };
+        hci.addEventListener("click", hit);
+        hci.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); hit(e); } });
+      }
       if (flow) headline("cal");
       let closed = false;
       const done = () => {
@@ -1140,15 +1171,15 @@ window.Day = (() => {
           let sat = false;
           const sitOnce = () => { if (sat || mode !== "desk") return; sat = true; intro = null; sitDown(); };
           intro = { x: .75, z: -.66, done: sitOnce };
-          setTimeout(sitOnce, 5200);
+          later(5.2, sitOnce);
         });
       };
       pop.addEventListener("click", () => { if (!flow || !auto) done(); });
-      if (reducedMotion()) { gsap.set("#cal-list", { autoAlpha: 1 }); if (flow) setTimeout(done, 4000); return; }
+      if (reducedMotion()) { gsap.set("#cal-list", { autoAlpha: 1 }); if (flow) later(4, done); return; }
       // 從房間右側遠遠拍：老師站在行事曆左邊看著它，右邊留給清單（鏡頭視角窄，太近會被老師的頭塞滿）
       if (flow) moveCam(v3().set(2.5, 1.75, 1.3), v3().set(-3.03, 1.4, 0), 1);
       const o = { i: 0 };
-      gsap.timeline({ onComplete: () => { if (flow) setTimeout(done, auto ? 1800 : 4200); } })
+      q(gsap.timeline({ onComplete: () => { if (flow) later(auto ? 1.8 : 4.2, done); } })
         .fromTo(".cal-card", { y: 30, autoAlpha: 0, rotateX: -20 }, { y: 0, autoAlpha: 1, rotateX: 0, duration: .5, ease: "back.out(1.6)" }, flow ? .8 : 0)
         .to(o, { i: years.length - 1, duration: auto ? 1.6 : 2.2, ease: "power1.in", onUpdate: () => {
           const k = Math.round(o.i);
@@ -1161,40 +1192,125 @@ window.Day = (() => {
           }
         } })
         .fromTo("#cal-list", { autoAlpha: 0, y: 12 }, { autoAlpha: 1, y: 0, duration: .4 })
-        .fromTo(".cal-row i", { width: 0 }, { width: (i, el) => el.style.getPropertyValue("--w"), duration: .6, stagger: .1, ease: "power2.out" }, "<.1");
+        .fromTo(".cal-row i", { width: 0 }, { width: (i, el) => el.style.getPropertyValue("--w"), duration: .6, stagger: .1, ease: "power2.out" }, "<.1"));
     }
-    /* 坐下 → 換成老師的視角 → 打開電腦 */
+    /* 走到桌邊坐下，接著打開電腦（自動播放才會走到這裡） */
     function sitDown() {
-      Object.assign(me, { x: .75, z: -1.3, vx: 0, vz: 0, y: .03, face: Math.PI, sit: true });
-      if (reducedMotion()) {
-        laptopReal.lid.rotation.x = LID_OPEN;
-        laptopReal.screen.material.opacity = 1;
-        autoNext(1600);
-        return;
-      }
-      const eye = v3().set(.75, 1.42, -1.12), lap = v3().set(.75, .93, -2.2);
-      moveCam(eye, lap, 1.2, () => {
-        deskTL = gsap.timeline({ onComplete: () => autoNext(1600) })
-          .to(laptopReal.lid.rotation, { x: LID_OPEN, duration: 1.1, ease: "back.out(1.4)" }, .2)
-          .to(laptopReal.screen.material, { opacity: 1, duration: .8 }, .8);
-      });
-      gsap.delayedCall(.6, () => { fig.root.visible = false; });
+      const turn = fig.root.rotation.y + Math.atan2(Math.sin(Math.PI - fig.root.rotation.y), Math.cos(Math.PI - fig.root.rotation.y));
+      Object.assign(me, { x: .75, vx: 0, vz: 0, face: fig.root.rotation.y, sit: true });
+      if (reducedMotion()) { Object.assign(me, { z: -1.3, y: .03, face: Math.PI }); laptopReal.lid.rotation.x = LID_OPEN; laptopReal.screen.material.opacity = 1; return; }
+      q(gsap.to(me, { z: -1.3, y: .03, face: turn, duration: .45, ease: "power2.out" }));
+      q(gsap.to(cam, { k: .74, ty: .8, duration: 1.3, ease: "power2.inOut" }));
+      later(1.15, dive);
     }
-    /* 鏡頭鑽進筆電螢幕，接到 VR 知識網 */
+    /* 眨一下眼睛：閉上的那一瞬間換鏡頭，人和椅子就不會在鏡頭前穿模 */
+    function blink(mid) {
+      const el = h("div", { class: "fx-blink", "aria-hidden": "true" }, h("i"), h("i"));
+      $("day-fx").append(el);
+      const [a, b] = el.children;
+      q(gsap.timeline({ onComplete: () => el.remove() })
+        .fromTo(a, { yPercent: -100 }, { yPercent: 0, duration: .24, ease: "power2.in" }, 0)
+        .fromTo(b, { yPercent: 100 }, { yPercent: 0, duration: .24, ease: "power2.in" }, 0)
+        .call(mid, null, .28)
+        .to(a, { yPercent: -100, duration: .42, ease: "power2.out" }, .36)
+        .to(b, { yPercent: 100, duration: .42, ease: "power2.out" }, .36));
+    }
+    /* 老師的眼睛看到的筆電：掀開、亮起來，直接接 11:00 */
     function dive() {
-      if (busy) return;
+      if (busy || mode !== "desk") return;
+      clearDesk();
       busy = true;
-      if (deskTL) deskTL.kill();
+      setHover(null);
+      $("day-bubble").hidden = true;
+      if (reducedMotion()) { go(current + 1, { from: "dive" }); return; }
+      blink(() => {
+        povOn();
+        laptopReal.lid.rotation.x = LID_CLOSED;
+        laptopReal.screen.material.opacity = 0;
+      });
+      deskTL = gsap.timeline()
+        .to(laptopReal.lid.rotation, { x: LID_OPEN, duration: .95, ease: "power2.inOut" }, .62)
+        .to(laptopReal.screen.material, { opacity: 1, duration: .45 }, 1.3)
+        .call(() => { deskTL = null; go(current + 1, { from: "dive" }); }, null, 1.95);
+    }
+
+    /* 鏡頭正對螢幕（和螢幕平行），所以螢幕在畫面上是正正的長方形，網頁可以剛好貼上去；
+       鍵盤在下面，有一點俯視。laptopFrame() 算出鏡頭要站哪裡、螢幕落在畫面的哪一塊。 */
+    const POV = { on: false, pos: null, look: null, frames: 0 };
+    function laptopFrame() {
+      if (!renderer || !laptopReal) return null;
+      const host = $("day-3d"), W = host.clientWidth, H = host.clientHeight;
+      if (!W || !H) return null;
+      const tall = W < 760 && H > W, low = !tall && H < 560;
+      const head = $("day-card").offsetTop + (tall ? 52 : 72);   // 左上角標題佔掉的高度
+      const box = tall ? { l: 6, r: W - 6, t: head + 12, b: H * .56 }
+        : low ? { l: 16, r: W * .56, t: head + 4, b: H + 20 }
+          : { l: 24, r: W - 24, t: Math.max(84, head - 14), b: H + 14 };
+      const fov = tall ? 11 : 16, F = H / 2 / Math.tan(fov * Math.PI / 360);
+      const { g, lid, screen } = laptopReal, keep = lid.rotation.x;
+      lid.rotation.x = LID_OPEN;
+      g.updateWorldMatrix(true, true);
+      const P = (o, x, y, z) => o.localToWorld(v3().set(x, y, z));
+      const body = [P(lid, -1.5, 0, 0), P(lid, 1.5, 0, 0), P(lid, -1.5, 2.02, 0), P(lid, 1.5, 2.02, 0), P(g, 0, .11, 1.02)];
+      if (!tall) body.push(P(g, -1.5, .11, 1.02), P(g, 1.5, .11, 1.02));
+      const c = P(screen, 0, 0, 0), sc = [P(screen, -1.37, .855, 0), P(screen, 1.37, -.855, 0)];
+      const deck = P(g, 0, .11, .1);
+      lid.rotation.x = keep;
+      g.updateWorldMatrix(true, true);
+      const n = v3().set(0, Math.sin(-LID_OPEN), Math.cos(LID_OPEN)), u = v3().set(0, Math.cos(LID_OPEN), -Math.sin(-LID_OPEN));
+      let d = 3, ox = 0, oy = 0;
+      const pr = (p) => { const v = p.clone().sub(c), z = Math.max(.2, d - v.dot(n)); return { x: W / 2 + (v.x - ox) * F / z, y: H / 2 - (v.dot(u) - oy) * F / z }; };
+      for (let k = 0; k < 24; k++) {
+        const a = body.map(pr);
+        const x0 = Math.min(...a.map((p) => p.x)), x1 = Math.max(...a.map((p) => p.x)), y0 = Math.min(...a.map((p) => p.y)), y1 = Math.max(...a.map((p) => p.y));
+        const f = Math.max((x1 - x0) / (box.r - box.l), (y1 - y0) / (box.b - box.t));
+        d = Math.max(1, d * (1 + (f - 1) * .8));
+        ox += ((x0 + x1) / 2 - (box.l + box.r) / 2) * d / F;
+        // 上緣對齊，剩下的空間留在下面
+        oy += (tall ? box.t - y0 : ((box.t + box.b) / 2 - (y0 + y1) / 2)) * d / F;
+      }
+      const A = pr(sc[0]), B = pr(sc[1]);
+      const pos = c.clone().addScaledVector(n, d).addScaledVector(u, oy);
+      pos.x += ox;
+      return { pos, look: pos.clone().sub(n), fov, tall, low, W, H, x: A.x, y: A.y, w: B.x - A.x, h: B.y - A.y, deck: pr(deck).y };
+    }
+    function povAim() {
+      const f = laptopFrame();
+      if (!f) return null;
+      POV.pos = f.pos; POV.look = f.look; POV.frames = 0;
+      if (camera.fov !== f.fov) { camera.fov = f.fov; camera.updateProjectionMatrix(); }
+      return f;
+    }
+    function povOn() {
+      POV.on = true;
+      setHover(null);
+      fig.root.visible = false;
+      officeChair.visible = false;
+      planeMesh.visible = false;
+      if (outsideWorld) outsideWorld.visible = false;
+      laptopReal.g.visible = true;
+      gsap.killTweensOf(laptopReal.g.scale);
+      laptopReal.g.scale.copy(laptopReal.g.userData.base);
+      stack.userData.ring.visible = false;
+      povAim();
+      chase = () => { camera.position.copy(POV.pos); camera.lookAt(POV.look); };
+    }
+    function povOff() {
+      if (!POV.on) return;
+      POV.on = false;
+      officeChair.visible = true;
+      if (camera.fov !== 28) { camera.fov = 28; camera.updateProjectionMatrix(); }
+    }
+    /* 11:00：同一台筆電，畫面不動，只有螢幕裡的論文地圖在動 */
+    function laptopStart() {
+      if (campus) campus.visible = false;
+      room.visible = true;
+      lights("morning");
+      setClock(11, 0);
+      povOn();
       laptopReal.lid.rotation.x = LID_OPEN;
       laptopReal.screen.material.opacity = 1;
-      if (reducedMotion()) { go(current + 1, { from: "dive" }); return; }
-      // 鏡頭停在老師的座位看著筆電（和 11:00 那台同一個角度），畫面直接淡到 11:00
-      const eye = v3().set(.75, 1.42, -1.12), at = v3().set(.75, .93, -2.2);
-      const close = camera.position.distanceTo(eye) < .05;
-      const fade = () => go(current + 1, { from: "dive" });
-      if (close) { fade(); return; }
-      gsap.delayedCall(.5, () => { if (fig) fig.root.visible = false; });
-      moveCam(eye, at, 1.1, fade);
+      chase();
     }
 
     /* 很像真的筆電：鋁殼、鍵盤、觸控板，螢幕顯示這十年開過的課 */
@@ -1231,64 +1347,12 @@ window.Day = (() => {
       pm.dispose();
       return tx;
     }
-    function coursesTexture() {
-      const F = D.copy.facts;
-      return tex(1024, 640, (x, w, hh) => {
-        x.fillStyle = "#192d48"; x.fillRect(0, 0, w, hh);
-        x.fillStyle = "#f3efe6"; x.fillRect(0, 0, w, 44);
-        x.fillStyle = "#192d48"; x.font = `600 24px "Bricolage Grotesque", sans-serif`; x.fillText("813", 20, 30); x.fillText("09:00", 930, 30);
-        x.fillStyle = "#f1ce59"; x.font = `700 54px "Noto Sans TC", sans-serif`;
-        x.fillText(`${F.semesters} 個學期・${F.course_records} 門次`, 56, 130);
-        const top = (F.top_courses || []).slice(0, 5);
-        const max = Math.max(...top.map((c) => c[1]), 1);
-        top.forEach(([name, n], i) => {
-          const y = 200 + i * 80;
-          x.fillStyle = "#fff5db"; x.font = `500 34px "Noto Sans TC", sans-serif`; x.fillText(name, 56, y + 30);
-          x.fillStyle = "rgba(255,245,219,.15)"; x.fillRect(470, y + 4, 440, 34);
-          x.fillStyle = ["#ff6fb5", "#6fe3ff", "#ffd66b", "#9dff8a", "#b592ff"][i]; x.fillRect(470, y + 4, 440 * n / max, 34);
-          x.fillStyle = "#192d48"; x.font = `700 26px "Bricolage Grotesque", sans-serif`; x.fillText(`${n}`, 480, y + 31);
-        });
-      });
-    }
     function thesesTexture() {
-      return tex(1024, 640, (x, w, hh) => {
+      return tex(1096, 684, (x, w, hh) => {
         x.fillStyle = "#fffdf7"; x.fillRect(0, 0, w, hh);
-        x.fillStyle = "#f1ece1"; x.fillRect(0, 0, w, 40);
+        x.fillStyle = "#f1ece1"; x.fillRect(0, 0, w, 43);
         x.fillStyle = "#d8d1c3";
-        for (let i = 0; i < 3; i++) { x.beginPath(); x.arc(22 + i * 20, 20, 6, 0, Math.PI * 2); x.fill(); }
-        x.fillStyle = "#22324a"; x.font = `600 20px "Noto Sans TC", sans-serif`; x.textAlign = "center"; x.fillText("論文地圖", w / 2, 27);
-        const mapW = 660;
-        x.fillStyle = "rgba(34,50,74,.1)";
-        for (let gx = 12; gx < mapW; gx += 22) for (let gy = 52; gy < hh; gy += 22) x.fillRect(gx, gy, 2, 2);
-        const tp = (D.topics || []).slice().sort((a2, b2) => b2.n - a2.n);
-        const pos = tp.map((t, i) => {
-          const a3 = i * 2.399963, r = i ? 70 + Math.sqrt(i) * 62 : 0;
-          return { t, i, x: mapW / 2 + Math.cos(a3) * r * 1.15, y: 340 + Math.sin(a3) * r * .82, r: 16 + Math.sqrt(t.n) * 5 };
-        });
-        x.strokeStyle = "rgba(34,50,74,.18)"; x.lineWidth = 1.5;
-        for (const l of D.topic_links || []) {
-          const A = pos.find((q) => q.t.name === l.a), B = pos.find((q) => q.t.name === l.b);
-          if (A && B) { x.beginPath(); x.moveTo(A.x, A.y); x.lineTo(B.x, B.y); x.stroke(); }
-        }
-        x.textAlign = "center";
-        for (const q of pos) {
-          const c = KG_PAL[q.i % KG_PAL.length];
-          x.fillStyle = q.i ? "#fffdf7" : c; x.strokeStyle = c; x.lineWidth = 3;
-          x.beginPath(); x.arc(q.x, q.y, q.r, 0, Math.PI * 2); x.fill(); x.stroke();
-          x.fillStyle = q.i ? c : "#fffdf7"; x.font = `700 ${Math.round(q.r * .8)}px "Bricolage Grotesque", sans-serif`; x.fillText(String(q.t.n), q.x, q.y + q.r * .28);
-          x.fillStyle = "#22324a"; x.font = `600 17px "Noto Sans TC", sans-serif`; x.fillText(q.t.name, q.x, q.y + q.r + 20);
-        }
-        x.fillStyle = "#f7f2e7"; x.fillRect(mapW, 40, w - mapW, hh - 40);
-        x.fillStyle = "rgba(34,50,74,.1)"; x.fillRect(mapW, 40, 2, hh - 40);
-        x.textAlign = "left";
-        if (tp[0]) {
-          x.fillStyle = "#22324a"; x.font = `700 30px "Noto Sans TC", sans-serif`; x.fillText(tp[0].name, mapW + 24, 100);
-          x.fillStyle = "#5e6a72"; x.font = `500 18px "IBM Plex Mono", monospace`; x.fillText(`${tp[0].n} 篇`, mapW + 28 + tp[0].name.length * 30, 100);
-        }
-        for (let k = 0; k < 7; k++) {
-          x.fillStyle = "#ad4f36"; x.fillRect(mapW + 24, 140 + k * 64, 46, 12);
-          x.fillStyle = "rgba(34,50,74,.35)"; x.fillRect(mapW + 82, 140 + k * 64, 240 - (k % 3) * 40, 12); x.fillRect(mapW + 82, 162 + k * 64, 160 + (k % 2) * 50, 12);
-        }
+        for (let i = 0; i < 3; i++) { x.beginPath(); x.arc(24 + i * 22, 21, 7, 0, Math.PI * 2); x.fill(); }
       });
     }
     function buildRealLaptop() {
@@ -1405,6 +1469,7 @@ window.Day = (() => {
       camera.aspect = w / hh;
       cam.dist = 14 * Math.max(1, Math.min(2.2, 1.55 / camera.aspect));
       camera.updateProjectionMatrix();
+      if (POV.on) povAim();
     }
 
     function buildLabels() {
@@ -1426,7 +1491,7 @@ window.Day = (() => {
     }
     function pickHot(e) {
       raycaster.setFromCamera(ndc(e), camera);
-      const hit = raycaster.intersectObjects(hot, true)[0];
+      const hit = raycaster.intersectObjects(hot.filter((g) => g.visible), true)[0];
       return hit ? hit.object.userData.hot : null;
     }
     function pickFig(e) {
@@ -1444,7 +1509,7 @@ window.Day = (() => {
       el.addEventListener("pointermove", (e) => {
         cam.px = (e.clientX / innerWidth - .5) * 2;
         cam.py = (e.clientY / innerHeight - .5) * 2;
-        if (!busy) setHover(pickHot(e));
+        setHover(busy || chase || mode === "vr" ? null : pickHot(e));
       });
       el.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; });
       el.addEventListener("pointerup", (e) => {
@@ -1453,7 +1518,7 @@ window.Day = (() => {
         down = null;
         if (moved) return;
         if (mode === "gate") { if (!busy) gateClick(e); return; }
-        if (busy) return;
+        if (busy || (chase && mode === "desk")) return;
         ripple(e.clientX, e.clientY);
         if (mode === "meeting") {
           raycaster.setFromCamera(ndc(e), camera);
@@ -1476,12 +1541,14 @@ window.Day = (() => {
       el.addEventListener("pointerleave", () => setHover(null));
     }
 
+    const scaled = (g, x, y = x, z = x) => { const b = g.userData.base; return { x: b.x * x, y: b.y * y, z: b.z * z }; };
+    const bounce = (g) => gsap.fromTo(g.scale, scaled(g, 1.15, .9, 1.15), { ...scaled(g, 1), duration: .6, ease: "elastic.out(1.2, .4)" });
     function setHover(g) {
       if (hovered === g) return;
-      if (hovered) { gsap.to(hovered.scale, { x: 1, y: 1, z: 1, duration: .25 }); hovered.userData.el.classList.remove("hot"); }
+      if (hovered) { gsap.to(hovered.scale, { ...scaled(hovered, 1), duration: .25 }); hovered.userData.el.classList.remove("hot"); }
       hovered = g;
       renderer.domElement.style.cursor = g ? "pointer" : "";
-      if (g) { gsap.to(g.scale, { x: 1.06, y: 1.06, z: 1.06, duration: .25, ease: "back.out(3)" }); g.userData.el.classList.add("hot"); }
+      if (g) { gsap.to(g.scale, { ...scaled(g, 1.06), duration: .25, ease: "back.out(3)" }); g.userData.el.classList.add("hot"); }
     }
 
     /* 走到某一點；到了再做事 */
@@ -1496,7 +1563,7 @@ window.Day = (() => {
       if (busy) return;
       const info = g.userData.info;
       if (mode !== "morning") {
-        gsap.fromTo(g.scale, { x: 1.15, y: .9, z: 1.15 }, { x: 1, y: 1, z: 1, duration: .6, ease: "elastic.out(1.2, .4)" });
+        bounce(g);
         if (info.meet) info.meet();
         else if (info.act) info.act(g);
         else if (info.text) note(`<b>${info.label}</b>${info.text}`);
@@ -1506,7 +1573,7 @@ window.Day = (() => {
         const p = new T.Vector3();
         g.getWorldPosition(p);
         me.face = Math.atan2(p.x - me.x, p.z - me.z);
-        gsap.fromTo(g.scale, { x: 1.15, y: .9, z: 1.15 }, { x: 1, y: 1, z: 1, duration: .6, ease: "elastic.out(1.2, .4)" });
+        bounce(g);
         if (info.act) info.act(g);
         else note(`<b>${info.label}</b>${info.text}`);
       });
@@ -1545,9 +1612,9 @@ window.Day = (() => {
     function key(e) {
       const map = { ArrowUp: "u", w: "u", W: "u", ArrowDown: "d", s: "d", S: "d", ArrowLeft: "l", a: "l", A: "l", ArrowRight: "r", d: "r", D: "r" };
       if (e.target.closest && e.target.closest("input, textarea")) return;
-      if (e.type === "keydown" && e.key === " ") { e.preventDefault(); if (!busy && mode === "morning") jump(); return; }
+      if (e.type === "keydown" && e.key === " ") { e.preventDefault(); if (!busy && mode === "desk" && !chase && !intro && !me.sit) jump(); return; }
       if (e.type === "keydown" && /^[0-9]$/.test(e.key)) { typedDigit(e.key); return; }
-      if (mode !== "morning") return;
+      if (mode !== "desk" || chase) return;
       const k = map[e.key];
       if (!k) return;
       e.preventDefault();
@@ -1667,6 +1734,10 @@ window.Day = (() => {
       raf = requestAnimationFrame(loop);
       const dt = Math.min(.05, clock.getDelta());
       const t = clock.elapsedTime;
+      if (mode === "vr") {
+        if (POV.frames++ < 20) { chase(); renderer.render(scene, camera); }
+        return;
+      }
       step(t, dt);
       updateCamera(dt);
       // 小動畫：321 的光圈、茶的熱氣、拉胚機
@@ -1693,8 +1764,13 @@ window.Day = (() => {
     function enter(opts = {}) {
       $("day-2d").replaceChildren();
       $("day").classList.add("is-3d");
-      if (!init()) { fallback(); return; }
+      if (!init()) { if (SCENES[current].slug !== "vr") fallback(); return; }
       mode = SCENES[current].slug;
+      setHover(null);
+      povOff();
+      cam.ty = .6;
+      officeChair.visible = true;
+      laptopReal.g.visible = mode !== "meeting";   // 14:00 桌上不放電腦，專心聊天
       busy = false;
       running = true;
       chase = null;
@@ -1707,6 +1783,7 @@ window.Day = (() => {
       intro = null;
       if (mode === "meeting") { if (campus) campus.visible = false; room.visible = true; fig.root.visible = true; planeMesh.visible = false; meetingStart(); }
       else if (mode === "gate") gateStart();
+      else if (mode === "vr") { laptopStart(); $("day-labels").hidden = true; }
       else deskStart();
       loop();
     }
@@ -1764,8 +1841,6 @@ window.Day = (() => {
     function meetingStart() {
       lights("afternoon");
       setClock(14, 0);
-      laptopReal.lid.rotation.x = LID_OPEN;
-      laptopReal.screen.material.opacity = 1;
       stack.userData.ring.visible = false;
       topSheet.visible = false;
       // 老師坐在辦公椅上，轉向鐵椅
@@ -1974,7 +2049,7 @@ window.Day = (() => {
       // 有人坐著的時候，老師會點頭
       const anyone = meet.people.some((g) => g.userData.sit);
       fig.head.rotation.x = anyone ? Math.max(0, Math.sin(t * 3)) * .12 : 0;
-      for (const g of meet.people.concat(meet.queue)) {
+      for (const g of meet.people.concat(meet.queue, meet.leaving)) {
         const u = g.userData;
         const sw = u.walking ? Math.sin(t * 10 + g.id) * .6 : 0;
         if (u.sit) { u.hip.forEach((l) => { l.rotation.x = -1.4; }); u.body.position.y = 0; }
@@ -2029,11 +2104,14 @@ window.Day = (() => {
 
     function pause() {
       running = false;
+      if (!ok) return;
       cancelAnimationFrame(raf);
       keys.clear();
       if (gateTL) { gateTL.kill(); gateTL = null; }
-      if (deskTL) { deskTL.kill(); deskTL = null; }
-      document.querySelectorAll(".cal-pop").forEach((x) => x.remove());
+      clearDesk();
+      povOff();
+      setHover(null);
+      busy = false;
       if (fig) fig.root.visible = true;
       if (planeMesh) planeMesh.visible = false;
       if (outsideWorld) outsideWorld.visible = false;
@@ -2057,7 +2135,7 @@ window.Day = (() => {
     }
 
     function play() { if (gateTL && gateTL.paused()) gateTL.play(); }
-    return { enter, pause, key, toCoffee, toDesk, dive, play };
+    return { enter, pause, key, toCoffee, toDesk, dive, play, laptop: () => (ok && running && mode === "vr" ? povAim() : null) };
   })();
 
   /* 換場景時的點擊漣漪 */
@@ -2094,32 +2172,41 @@ window.Day = (() => {
     };
     const now = () => performance.now();
     function enter() {
-      $("day-3d").style.opacity = "0";
       topics = (D.topics || []).slice().sort((a, b) => b.n - a.n);
       const total = D.stats.theses_total;
       $("day-2d").innerHTML = `
-        <section class="vr-scene kg" aria-label="11:00 論文知識網">
-          <div class="kg-lap">
-            <div class="kg-lid">
-              <div class="kg-screen">
-                <header class="kg-bar"><span class="kg-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>論文地圖</b><span class="kg-meta">${total} 篇・${topics.length} 個議題</span></header>
-                <div class="kg-body">
-                  <div class="kg-map" id="kg-map"><svg id="kg-svg" role="group" aria-label="議題和論文的關係圖"></svg></div>
-                  <aside class="kg-panel" id="kg-panel" aria-live="polite"></aside>
-                </div>
-              </div>
-            </div>
-            <div class="kg-deck" aria-hidden="true"><div class="kg-deck-in"><div class="kg-keys">${"<b></b>".repeat(14 * 5)}<b></b><b></b><b></b><b class="sp"></b><b></b><b></b><b></b><b></b></div><i class="kg-pad"></i></div></div>
+        <section class="vr-scene kg" id="kg" aria-label="11:00 論文知識網">
+          <div class="kg-screen">
+            <header class="kg-bar"><span class="kg-dots" aria-hidden="true"><i></i><i></i><i></i></span><b>論文地圖</b><span class="kg-meta">${total} 篇・${topics.length} 個議題</span></header>
+            <div class="kg-map" id="kg-map"><svg id="kg-svg" role="group" aria-label="議題和論文的關係圖"></svg></div>
           </div>
+          <aside class="kg-panel" id="kg-panel" aria-live="polite"></aside>
         </section>`;
       headline("vr");
       hint("點議題看論文；點小圓點，看是哪一篇；議題可以拖著走");
       busy = false;
       alive = true; sel = -1; lastTouch = 0; tourAt = now();
+      layout();
       if (!build()) $("kg-panel").innerHTML = `<h3>論文地圖載入失敗</h3><p>重新整理一次看看。</p>`;
-      if (!reducedMotion()) gsap.fromTo(".kg-lap", { autoAlpha: 0 }, { autoAlpha: 1, duration: .5, ease: "power1.out" });
+      if (!reducedMotion()) {
+        gsap.fromTo(".kg-screen", { autoAlpha: 0 }, { autoAlpha: 1, duration: .3, ease: "none" });
+        gsap.fromTo(".kg-panel", { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: .5, delay: .5, ease: "power2.out" });
+      }
       timer = setInterval(tour, 300);
       autoNext(13000);
+    }
+    /* 螢幕落在畫面的哪裡，由 3D 筆電決定；沒有 3D 就放在正中間 */
+    function layout() {
+      const box = $("kg");
+      if (!box) return;
+      const W = $("day").clientWidth, H = $("day").clientHeight;
+      let f = World.laptop();
+      if (!f) { const w = Math.min(W - 32, (H - 220) * 1.6); f = { x: (W - w) / 2, y: 120, w, h: w / 1.6, W, H, tall: W < 760 && H > W, low: false, deck: 0 }; }
+      const set = (k, v) => box.style.setProperty(k, `${v.toFixed(1)}px`);
+      set("--sx", f.x); set("--sy", f.y); set("--sw", f.w); set("--sh", f.h);
+      set("--deck", Math.max(f.deck, f.y + f.h + 24));
+      box.classList.toggle("tall", !!f.tall);
+      box.classList.toggle("low", !!f.low);
     }
     function build() {
       if (!window.d3) return false;
@@ -2139,18 +2226,20 @@ window.Day = (() => {
       links = [];
       pNodes.forEach((p) => p.owners.forEach((o) => links.push({ source: p, target: o, kind: "pt" })));
       (D.topic_links || []).forEach((l) => { const a = byName.get(l.a), b = byName.get(l.b); if (a && b) links.push({ source: a, target: b, kind: "tt", n: l.n }); });
+      // 螢幕越扁，圖就拉得越寬
+      const asp = Math.max(1, Math.min(2.2, ($("kg-map").clientWidth || 5) / ($("kg-map").clientHeight || 4)));
       sim = d3.forceSimulation(tNodes.concat(pNodes))
         .force("link", d3.forceLink(links).distance((l) => (l.kind === "pt" ? l.target.r + 24 : 200)).strength((l) => (l.kind === "pt" ? .8 / Math.max(1, l.source.owners.length) : .015 + Math.min(.06, (l.n || 1) * .008))))
         .force("charge", d3.forceManyBody().strength((n) => (n.kind === "t" ? -760 : -18)))
-        .force("collide", d3.forceCollide((n) => (n.kind === "t" ? n.r + 24 : n.r + 2)).strength(.9))
-        .force("x", d3.forceX(0).strength(.05))
-        .force("y", d3.forceY(0).strength(.08))
+        .force("collide", d3.forceCollide((n) => (n.kind === "t" ? Math.max(n.r + 26, n.t.name.length * 9) : n.r + 2)).strength(.9))
+        .force("x", d3.forceX(0).strength(.065 / asp))
+        .force("y", d3.forceY(0).strength(.06 * asp))
         .stop();
       for (let k = 0; k < 360; k++) sim.tick();
       draw();
       fit();
-      ro = new ResizeObserver(() => fit());
-      ro.observe($("kg-map"));
+      ro = new ResizeObserver(() => { layout(); fit(); });
+      ro.observe($("day"));
       if (!reducedMotion()) {
         gsap.from("#kg-svg .kg-l", { opacity: 0, duration: .8, delay: .7, clearProps: "opacity" });
         gsap.from("#kg-svg .kg-p", { opacity: 0, duration: .5, delay: .5, stagger: .008, clearProps: "opacity" });
@@ -2202,13 +2291,15 @@ window.Day = (() => {
       for (const n of tNodes.concat(pNodes)) {
         const half = n.kind === "t" ? Math.max(n.r, n.t.name.length * 7 + 6) : n.r;
         x0 = Math.min(x0, n.x - half); x1 = Math.max(x1, n.x + half);
-        y0 = Math.min(y0, n.y - n.r); y1 = Math.max(y1, n.y + (n.kind === "t" ? n.r + 22 : n.r));
+        y0 = Math.min(y0, n.y - n.r); y1 = Math.max(y1, n.y + (n.kind === "t" ? n.r + 28 : n.r));
       }
       const pad = 14, w = x1 - x0 + pad * 2, hh = y1 - y0 + pad * 2;
       const s = Math.min(W / w, H / hh);
       svg.attr("viewBox", `${(x0 - pad).toFixed(1)} ${(y0 - pad).toFixed(1)} ${w.toFixed(1)} ${hh.toFixed(1)}`).attr("preserveAspectRatio", "xMidYMid meet");
-      svg.style("--fs", `${((W < 520 ? 10.5 : 12.5) / s).toFixed(2)}px`);
-      map.classList.toggle("small", W < 520);
+      const fs = (W < 400 ? 10 : W < 520 ? 11.5 : 13) / s;
+      svg.style("--fs", `${fs.toFixed(2)}px`);
+      svg.selectAll(".kg-name").attr("y", (n) => n.r + fs * 1.15);   // 名稱放在圓的下面，不要壓到圓
+      map.classList.toggle("small", W < 400);
     }
     function select(i) {
       if (!svg) return;
@@ -2224,10 +2315,6 @@ window.Day = (() => {
       const panel = $("kg-panel");
       panel.innerHTML = listHTML(n);
       panel.scrollTop = 0;
-      if (/UX/.test(n.t.name)) {
-        const E = (D.copy.eggs || {}).intuitive;
-        if (E && msgOf(E.name)) egg("intuitive", "人機互動第一課", `「${E.text}」— ${E.name}`);
-      }
     }
     const waiting = (x) => /ah\.lib\.nccu\.edu\.tw\/scholar/.test(x.url || "");
     function listHTML(n) {
@@ -2363,7 +2450,7 @@ window.Day = (() => {
       if (reducedMotion()) { medals.forEach((m, i) => m.classList.add("on")); toast(0); autoNext(6000); return; }
       gsap.from(medals, { scale: .4, autoAlpha: 0, stagger: .03, duration: .4, ease: "back.out(2)" });
       if (!auto) { tl = gsap.timeline({ delay: 1 }).call(() => unlock(0)); return; }
-      tl = gsap.timeline({ delay: .8, onComplete: () => autoNext(1800) });
+      tl = gsap.timeline({ delay: .8, onComplete: () => autoNext(3400) });
       medals.forEach((m, i) => tl.call(() => unlock(i), null, i * .42));
       tl.to({}, { duration: 1.2 });
     }

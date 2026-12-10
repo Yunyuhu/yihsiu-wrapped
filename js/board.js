@@ -797,135 +797,204 @@ window.Board = (() => {
     }
   }
 
-  /* ---------- 論文議題網：議題排成一圈，弧線代表兩個議題出現在同一篇論文 ---------- */
+  /* ---------- 論文議題網：大圓是議題（越大論文越多），小點是一篇論文，線連到它研究的議題 ---------- */
   const SVGNS = "http://www.w3.org/2000/svg";
   const sv = (tag, attrs = {}) => { const el = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
 
-  function radialLayout(size, pad) {
-    const topics = D.topics;
-    const c = size / 2;
-    const R = c - pad;
-    return topics.map((t, i) => {
-      const a = -Math.PI / 2 + (i / topics.length) * Math.PI * 2;
-      return { t, a, x: c + Math.cos(a) * R, y: c + Math.sin(a) * R, c };
+  /* 算出每個議題和每篇論文在 W×H 裡的位置。起點固定，所以每次打開都長一樣 */
+  function netLayout(W, H, { pad = [64, 30, 64, 50], rk = 1, dot = 4.5, label = 13 } = {}) {
+    const byName = new Map();
+    const topics = D.topics.map((t, i) => {
+      const a = (i / D.topics.length) * Math.PI * 2 - Math.PI / 2;
+      const n = { t, r: (8 + Math.sqrt(t.n) * 7.2) * rk, x: Math.cos(a) * W * .3, y: Math.sin(a) * H * .3 };
+      byName.set(t.name, n);
+      return n;
     });
+    const tt = D.topic_links.map((l) => ({ source: byName.get(l.a), target: byName.get(l.b), n: l.n })).filter((l) => l.source && l.target);
+    const asp = Math.max(.6, Math.min(1.8, W / H));
+    const gap = (n) => Math.max(n.r + label * 1.9, n.t.name.length * label * .56);
+    d3.forceSimulation(topics)
+      .force("link", d3.forceLink(tt).distance(W * .22).strength((l) => Math.min(.25, l.n * .03)))
+      .force("charge", d3.forceManyBody().strength(-W * .9))
+      .force("collide", d3.forceCollide(gap).strength(1).iterations(3))
+      .force("x", d3.forceX(0).strength(.1 / asp))
+      .force("y", d3.forceY(0).strength(.1 * asp))
+      .stop().tick(400);
+    // 撐滿整塊畫面
+    const ext = (f) => [Math.min(...topics.map(f)), Math.max(...topics.map(f))];
+    const [x0, x1] = [ext((n) => n.x - n.r)[0], ext((n) => n.x + n.r)[1]], [y0, y1] = [ext((n) => n.y - n.r)[0], ext((n) => n.y + n.r)[1]];
+    const kx = (W - pad[0] - pad[2]) / (x1 - x0), ky = (H - pad[1] - pad[3]) / (y1 - y0);
+    for (const n of topics) {
+      n.x = pad[0] + (n.x - x0) * kx; n.y = pad[1] + (n.y - y0) * ky;
+      n.fx = n.x; n.fy = n.y;
+    }
+    d3.forceSimulation(topics).force("collide", d3.forceCollide(gap).iterations(4)).stop();
+    const theses = D.theses.map((th, i) => {
+      const own = th.topics.map((x) => byName.get(x)).filter(Boolean);
+      const cx = own.length ? own.reduce((s, o) => s + o.x, 0) / own.length : W / 2, cy = own.length ? own.reduce((s, o) => s + o.y, 0) / own.length : H / 2;
+      const a = i * 2.399963;
+      return { th, own, r: dot, x: cx + Math.cos(a) * 24, y: cy + Math.sin(a) * 24 };
+    });
+    const names = label > 0 ? topics.map((n) => ({ ghost: true, r: label * 1.5, fx: n.x, fy: n.y + n.r + label, x: n.x, y: n.y + n.r + label })) : [];
+    const links = theses.flatMap((p) => p.own.map((o) => ({ source: p, target: o })));
+    const sim = d3.forceSimulation([...topics, ...theses, ...names])
+      .force("link", d3.forceLink(links).distance((l) => l.target.r + 22 * rk).strength((l) => .55 / l.source.own.length))
+      .force("charge", d3.forceManyBody().strength((n) => (n.th ? -26 * rk : 0)).distanceMax(160))
+      .force("collide", d3.forceCollide((n) => (n.th ? n.r + 3 * rk : n.ghost ? n.r : n.r + 5 * rk)).iterations(2))
+      .stop();
+    for (let k = 0; k < 260; k++) {
+      sim.tick();
+      for (const p of theses) { p.x = Math.max(8, Math.min(W - 8, p.x)); p.y = Math.max(8, Math.min(H - 8, p.y)); }
+    }
+    return { topics, theses, links };
   }
-  function arcPath(p, q, c) {
-    // 控制點往圓心拉，弧線就會彎進圓裡
-    const mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
-    const k = .18;
-    return `M${p.x},${p.y} Q${c + (mx - c) * k},${c + (my - c) * k} ${q.x},${q.y}`;
+  /* 論文越多，顏色越深（同一個陶土色，由淺到深） */
+  function netColor(n) {
+    const ns = D.topics.map((t) => t.n), lo = Math.min(...ns), hi = Math.max(...ns), k = (n - lo) / Math.max(1, hi - lo);
+    return { fill: d3.interpolateRgb("#f4d6c2", "#b4492f")(Math.pow(k, .8)), ink: k > .5 ? "#fffaf0" : "#22324a" };
   }
 
   /* 佈告欄上那張預覽卡的小圖 */
   function miniNetwork() {
-    const svg = sv("svg", { viewBox: "0 0 240 240", "aria-hidden": "true" });
-    const pos = radialLayout(240, 28);
-    const at = Object.fromEntries(pos.map((p) => [p.t.name, p]));
-    for (const l of D.topic_links) {
-      const p = at[l.a], q = at[l.b];
-      if (!p || !q) continue;
-      svg.append(sv("path", { d: arcPath(p, q, 120), fill: "none", stroke: "#fbfaf6", "stroke-opacity": l.n > 1 ? .45 : .18, "stroke-width": .6 + l.n * .5 }));
-    }
-    pos.forEach((p, i) => svg.append(sv("circle", { cx: p.x, cy: p.y, r: 3 + Math.sqrt(p.t.n) * 1.6, fill: i === 0 ? "#ff48b0" : "#fbfaf6" })));
+    const svg = sv("svg", { viewBox: "0 0 240 190", "aria-hidden": "true" });
+    if (!window.d3) return svg;
+    const L = netLayout(240, 190, { pad: [10, 8, 10, 8], rk: .46, dot: 1.8, label: 0 });
+    for (const l of L.links) svg.append(sv("line", { x1: l.source.x, y1: l.source.y, x2: l.target.x, y2: l.target.y, stroke: "#fbfaf6", "stroke-opacity": .28, "stroke-width": .7 }));
+    for (const p of L.theses) svg.append(sv("circle", { cx: p.x, cy: p.y, r: p.r, fill: "#fbfaf6", "fill-opacity": .75 }));
+    L.topics.forEach((n, i) => svg.append(sv("circle", { cx: n.x, cy: n.y, r: n.r, fill: i === 0 ? "#ffe9a8" : "#fbfaf6" })));
     return svg;
   }
 
-  function openNetwork(startTopic) {
-    const topics = D.topics;
-    const links = D.topic_links;
-    const max = topics[0].n;
-    const pair = [...links].sort((x, y) => y.n - x.n)[0];
-    let sel = startTopic || topics[0].name;
+  function openNetwork() {
+    const scholar = (x) => /ah\.lib\.nccu\.edu\.tw\/scholar/.test(x.url || "");   // 還沒有自己的頁面，只連到老師的論文清單
+    const total = D.stats.theses_total, max = Math.max(...D.topics.map((t) => t.n));
+    const svg = sv("svg", { class: "net-svg", role: "group", "aria-label": `${D.topics.length} 個議題和 ${total} 篇論文的關係圖` });
+    const tip = h("div", { class: "net-tip", hidden: "" });
+    const map = h("div", { class: "net-map" }, svg, tip);
+    const panel = h("aside", { class: "net-panel", "aria-live": "polite" });
+    openModal([h("div", { class: "net" },
+      h("header", { class: "net-head" },
+        h("h2", {}, "論文議題網"),
+        h("p", { class: "net-lede" }, `${total} 篇碩士論文，${D.topics.length} 個議題，一個小點是一篇論文`)),
+      map, panel)], true);
 
-    // 左：議題排行（也是這張圖的文字版）
-    const rows = topics.map((t) => {
-      const b = h("button", { class: "net-row", type: "button", "aria-pressed": "false", "data-topic": t.name },
-        h("span", { class: "net-name" }, t.name),
-        h("span", { class: "net-bar", "aria-hidden": "true" }, h("i", { style: `width:${(t.n / max) * 100}%` })),
-        h("span", { class: "net-n" }, `${t.n} 篇`));
-      b.addEventListener("click", () => select(t.name));
-      return b;
-    });
-
-    // 右：圓形議題網
-    const size = 560;
-    const svg = sv("svg", { viewBox: `0 0 ${size} ${size}`, role: "img", "aria-label": "議題共現圖：議題排成一圈，兩個議題出現在同一篇論文就以弧線相連，線越粗代表越多篇" });
-    const pos = radialLayout(size, 120);
-    const at = Object.fromEntries(pos.map((p) => [p.t.name, p]));
-    svg.append(sv("circle", { cx: size / 2, cy: size / 2, r: size / 2 - 120, fill: "none", stroke: "#1c1a22", "stroke-opacity": .08, "stroke-dasharray": "2 6" }));
-    const arcG = sv("g");
-    const arcs = links.map((l) => {
-      const p = at[l.a], q = at[l.b];
-      const path = sv("path", { d: arcPath(p, q, size / 2), fill: "none", "stroke-linecap": "round", "stroke-width": 1 + l.n * 1.6 });
-      path.dataset.a = l.a; path.dataset.b = l.b; path.dataset.n = l.n;
-      arcG.append(path);
-      return path;
-    });
-    svg.append(arcG);
-    const nodeG = sv("g");
-    const nodes = pos.map((p) => {
-      const g = sv("g", { class: "net-node", tabindex: "0", role: "button", "aria-label": `${p.t.name}，${p.t.n} 篇` });
-      const r = 6 + Math.sqrt(p.t.n) * 2.6;
-      g.append(sv("circle", { cx: p.x, cy: p.y, r: r + 10, fill: "transparent" }));
-      g.append(sv("circle", { class: "dot", cx: p.x, cy: p.y, r }));
-      const cos = Math.cos(p.a), sin = Math.sin(p.a);
-      const lx = p.x + cos * (r + 10), ly = p.y + sin * (r + 10);
-      const anchor = cos > .2 ? "start" : cos < -.2 ? "end" : "middle";
-      const label = sv("text", { x: lx, y: ly + (Math.abs(cos) <= .2 ? (sin > 0 ? 16 : -8) : 5), "text-anchor": anchor, class: "lbl" });
-      label.textContent = p.t.name;
-      const cnt = sv("tspan", { class: "cnt", dx: "6" });
-      cnt.textContent = p.t.n;
-      label.append(cnt);
-      g.append(label);
-      g.addEventListener("click", () => select(p.t.name));
-      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); select(p.t.name); } });
-      g.dataset.topic = p.t.name;
-      nodeG.append(g);
-      return g;
-    });
-    svg.append(nodeG);
-
-    const detail = h("div", { class: "net-detail", "aria-live": "polite" });
-    openModal([
-      h("h2", {}, "論文議題網"),
-      h("p", { class: "net-lede" }, `老師指導的 ${D.stats.theses_total} 篇碩士論文，分成 ${topics.length} 個議題（一篇可以同時屬於好幾個）。最多論文和「${topics[0].name}」有關；最常一起出現的是「${pair.a}」×「${pair.b}」，共 ${pair.n} 篇。`),
-      h("div", { class: "net-grid" },
-        h("div", { class: "net-list", role: "group", "aria-label": "選擇議題" }, rows),
-        h("div", { class: "net-chart" }, svg, h("p", { class: "net-hint" }, "點議題看論文。線越粗，代表兩個議題一起出現在越多篇論文裡。"))),
-      detail,
-    ], true);
-
-    function select(name) {
-      sel = name;
-      const related = new Map();
-      for (const l of links) {
-        if (l.a === name) related.set(l.b, l.n);
-        if (l.b === name) related.set(l.a, l.n);
-      }
-      rows.forEach((r) => r.setAttribute("aria-pressed", String(r.dataset.topic === name)));
-      nodes.forEach((g) => {
-        const t = g.dataset.topic;
-        g.classList.toggle("on", t === name);
-        g.classList.toggle("rel", related.has(t));
-        g.classList.toggle("dim", t !== name && !related.has(t));
+    let sel = null, pick = null, T = [], P = [], K = [], size = "";
+    const on = (el, fn) => {
+      el.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(); } });
+    };
+    function draw() {
+      const W = map.clientWidth, H = map.clientHeight;
+      if (!W || !H || !window.d3 || `${W}x${H}` === size) return;
+      const first = !size;
+      size = `${W}x${H}`;
+      const small = W < 560, label = small ? 11 : 13.5;
+      const rk = Math.max(.5, Math.min(1.05, Math.sqrt(W * H) / 640));
+      const L = netLayout(W, H, { pad: small ? [34, 14, 34, 30] : [58, 34, 58, 48], rk, dot: small ? 3.6 : 5, label });
+      svg.replaceChildren();
+      svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+      svg.style.setProperty("--fs", `${label}px`);
+      const gl = sv("g"), gp = sv("g"), gt = sv("g");
+      svg.append(gl, gp, gt);
+      K = L.links.map((l) => { const el = sv("line", { class: "net-l", x1: l.source.x, y1: l.source.y, x2: l.target.x, y2: l.target.y }); gl.append(el); return { el, l }; });
+      P = L.theses.map((p, i) => {
+        const g = sv("g", { class: "net-p", tabindex: "-1", role: "button", "aria-label": `${p.th.year_label || ""} ${p.th.title}` });
+        g.append(sv("circle", { cx: p.x, cy: p.y, r: Math.max(12, p.r + 6), fill: "transparent" }), sv("circle", { class: "dot", cx: p.x, cy: p.y, r: p.r }));
+        g.style.setProperty("--i", i);
+        on(g, () => choose(p.th));
+        g.addEventListener("pointerenter", () => showTip(p));
+        g.addEventListener("pointerleave", () => { tip.hidden = true; });
+        gp.append(g);
+        return { g, p };
       });
-      arcs.forEach((p) => {
-        const hit = p.dataset.a === name || p.dataset.b === name;
-        p.setAttribute("stroke", hit ? "#ff48b0" : "#1c1a22");
-        p.setAttribute("stroke-opacity", hit ? .85 : (Number(p.dataset.n) > 1 ? .12 : .06));
-        if (hit) arcG.append(p);
+      T = L.topics.map((n, i) => {
+        const c = netColor(n.t.n);
+        const g = sv("g", { class: "net-t", tabindex: "0", role: "button", "aria-label": `${n.t.name}，${n.t.n} 篇`, transform: `translate(${n.x.toFixed(1)} ${n.y.toFixed(1)})` });
+        const b = sv("g", { class: "b" });
+        const num = sv("text", { class: "num", dy: ".36em", fill: c.ink, "font-size": Math.max(11, n.r * .62).toFixed(1) });
+        num.textContent = n.t.n;
+        b.append(sv("circle", { r: n.r.toFixed(1), fill: c.fill }), num);
+        const name = sv("text", { class: "name", y: (n.r + label * 1.25).toFixed(1) });
+        name.textContent = n.t.name;
+        g.append(b, name);
+        g.style.setProperty("--i", i);
+        on(g, () => select(sel === n.t.name ? null : n.t.name));
+        gt.append(g);
+        return { g, n };
       });
-      const theses = D.theses.filter((t) => t.topics.includes(name)).sort((x, y) => (y.year || 0) - (x.year || 0));
-      const rel = [...related.entries()].sort((x, y) => y[1] - x[1]);
-      detail.replaceChildren(
-        h("h3", { class: "net-sub" }, `${name}・${theses.length} 篇`),
-        rel.length ? h("div", { class: "net-rel" }, h("span", {}, "常一起出現："),
-          ...rel.slice(0, 6).map(([t, n]) => { const b = h("button", { class: "net-chip", type: "button" }, `${t} ${n}`); b.addEventListener("click", () => select(t)); return b; })) : null,
-        h("ol", { class: "net-theses" }, theses.map((t) => h("li", {}, h("span", { class: "tt" }, t.title),
-          h("span", { class: "tm" }, [t.year_label, t.student].filter(Boolean).join("・"))))));
+      svg.classList.toggle("enter", first);
+      paint();
     }
-    select(sel);
+    function showTip(p) {
+      tip.replaceChildren(h("b", {}, p.th.title), h("span", {}, [p.th.year_label, p.th.student].filter(Boolean).join("・")));
+      tip.hidden = false;
+      const W = map.clientWidth, w = tip.offsetWidth, hh = tip.offsetHeight;
+      tip.style.left = `${Math.max(8, Math.min(W - w - 8, p.x - w / 2))}px`;
+      tip.style.top = `${p.y - hh - 14 < 8 ? p.y + 16 : p.y - hh - 14}px`;
+    }
+    /* 目前選到的議題（或論文）亮起來，其他退到後面 */
+    function paint() {
+      const mine = (th) => (pick ? th === pick : sel ? th.topics.includes(sel) : true);
+      const near = new Set();
+      if (sel || pick) D.theses.forEach((th) => { if (mine(th)) th.topics.forEach((x) => near.add(x)); });
+      svg.classList.toggle("focus", !!(sel || pick));
+      T.forEach(({ g, n }) => { g.classList.toggle("on", !pick && n.t.name === sel); g.classList.toggle("dim", (sel || pick) && !near.has(n.t.name)); });
+      P.forEach(({ g, p }) => { g.classList.toggle("on", !!(sel || pick) && mine(p.th)); });
+      K.forEach(({ el, l }) => {
+        const hit = !!(sel || pick) && mine(l.source.th);
+        el.classList.toggle("on", hit && (pick || l.target.t.name === sel));
+        el.classList.toggle("also", hit && !pick && l.target.t.name !== sel);
+      });
+    }
+    function select(name) { sel = name; pick = null; tip.hidden = true; paint(); if (name) detail(name); else overview(); }
+    function choose(th) { pick = th; tip.hidden = true; paint(); one(th); }
+    const fill = (...kids) => { panel.replaceChildren(...kids.filter(Boolean)); panel.scrollTop = 0; };
+    const back = (text, fn) => { const b = h("button", { type: "button", class: "net-back" }, `‹ ${text}`); b.addEventListener("click", fn); return b; };
+    const chip = (t, n) => { const b = h("button", { type: "button", class: "net-chip" }, t, n ? h("small", {}, `${n} 篇`) : null); b.addEventListener("click", () => select(t)); return b; };
+
+    function overview() {
+      const rows = D.topics.map((t) => {
+        const c = netColor(t.n);
+        const b = h("button", { type: "button", class: "net-row" },
+          h("span", { class: "nm" }, t.name),
+          h("span", { class: "bar", "aria-hidden": "true" }, h("i", { style: `width:${(t.n / max) * 100}%;background:${c.fill}` })),
+          h("span", { class: "n" }, `${t.n}`));
+        b.addEventListener("click", () => select(t.name));
+        return h("li", {}, b);
+      });
+      fill(h("p", { class: "net-k" }, "各議題的論文數"), h("ol", { class: "net-rows" }, rows));
+    }
+    function detail(name) {
+      const list = D.theses.filter((x) => x.topics.includes(name)).sort((a, b) => (b.year || 0) - (a.year || 0));
+      const rel = D.topic_links.filter((l) => l.a === name || l.b === name).map((l) => [l.a === name ? l.b : l.a, l.n]).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      fill(
+        back("全部議題", () => select(null)),
+        h("h3", { class: "net-name" }, name, h("small", {}, `${list.length} 篇`)),
+        rel.length ? h("p", { class: "net-k" }, "常和它一起研究") : null,
+        rel.length ? h("div", { class: "net-chips" }, rel.map(([t, n]) => chip(t, n))) : null,
+        h("ol", { class: "net-list" }, list.map((th) => {
+          const b = h("button", { type: "button" }, h("span", { class: "tt" }, th.title), h("span", { class: "tm" }, [th.year_label, th.student].filter(Boolean).join("・")));
+          b.addEventListener("click", () => choose(th));
+          const mark = (v) => { const hit = P.find((q) => q.p.th === th); if (hit) hit.g.classList.toggle("hi", v); };
+          b.addEventListener("pointerenter", () => mark(true));
+          b.addEventListener("pointerleave", () => mark(false));
+          return h("li", {}, b);
+        })));
+    }
+    function one(th) {
+      fill(
+        back(sel || "全部議題", () => select(sel)),
+        h("h3", { class: "net-title" }, th.title),
+        h("p", { class: "net-who" }, [th.student, th.year_label].filter(Boolean).join("・")),
+        h("p", { class: "net-k" }, "研究的議題"),
+        h("div", { class: "net-chips" }, th.topics.map((t) => chip(t))),
+        th.url ? h("a", { class: "net-open", href: th.url, target: "_blank", rel: "noopener" }, scholar(th) ? "看老師的論文清單" : "打開論文頁面") : null);
+    }
+    svg.addEventListener("click", () => { if (sel || pick) select(null); });
+    overview();
+    draw();
+    const ro = new ResizeObserver(() => { if (!map.isConnected) { ro.disconnect(); return; } draw(); });
+    ro.observe(map);
   }
 
   function build(data) {
