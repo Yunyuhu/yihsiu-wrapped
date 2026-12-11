@@ -129,7 +129,7 @@
 .day-bottom > * { pointer-events: auto; }
 .day-hint { margin: 0; max-width: 34em; font-size: .85rem; line-height: 1.6; color: var(--day-soft); }
 
-.day .day-next, .day .day-btn {
+.day .day-btn {
   flex: none;
   min-height: 48px;
   padding: 0 22px;
@@ -139,15 +139,14 @@
   color: #fff5db;
   font: 600 1rem "Noto Sans TC", sans-serif;
   cursor: pointer;
-  box-shadow: 0 6px 0 rgba(34, 50, 74, .25);
-  transition: transform .15s ease, box-shadow .15s ease;
+  transition: transform .15s ease, filter .15s ease;
   text-decoration: none;
   display: inline-flex; align-items: center; justify-content: center;
 }
-.day .day-next:hover, .day .day-btn:hover { transform: translateY(-2px); box-shadow: 0 8px 0 rgba(34, 50, 74, .25); }
-.day .day-next:active, .day .day-btn:active { transform: translateY(3px) scale(.97); box-shadow: 0 2px 0 rgba(34, 50, 74, .25); }
-.day .day-next:focus-visible, .day .day-btn:focus-visible { outline: 3px solid var(--day-clay); outline-offset: 3px; }
-.day .day-btn.ghost { background: transparent; color: var(--day-ink); border: 1.5px solid var(--day-ink); box-shadow: none; }
+.day .day-btn:hover { filter: brightness(1.15); }
+.day .day-btn:active { transform: scale(.97); }
+.day .day-btn:focus-visible { outline: 3px solid var(--day-clay); outline-offset: 3px; }
+.day .day-btn.ghost { background: transparent; color: var(--day-ink); border: 1.5px solid var(--day-ink); }
 
 /* 3D 物件上的標籤、老師的對話泡泡、旁白小卡 */
 .day .day-label {
@@ -379,7 +378,7 @@
 
 @media (max-width: 640px) {
   .day-hint { font-size: .78rem; }
-  .day-next { min-height: 44px; padding: 0 18px; }
+  
   .day-exit { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -618,9 +617,8 @@
    v3：每一段都在一個畫面裡，字能一行就一行
    ===================================================================== */
 .day .day-card { max-width: calc(100% - 32px); }
-.day .day-hint { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: calc(100vw - 180px); }
-.day .day-auto { flex: none; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(34, 50, 74, .25); background: rgba(255, 253, 247, .78); color: var(--day-ink); font: 600 .78rem "Noto Sans TC", sans-serif; cursor: pointer; white-space: nowrap; }
-.day .day-auto[aria-pressed="true"] { background: var(--day-ink); color: #fff5db; }
+
+
 
 .day[data-scene="places"] { background: radial-gradient(120% 90% at 50% 10%, #fbf1e1, #f0d9c2); }
 
@@ -762,19 +760,17 @@
 /* 開場定格 */
 .day.posing .day-top, .day.posing .day-bottom, .day.posing .day-card, .day.posing .day-labels { visibility: hidden; }
 .day-poster { position: absolute; inset: 0; z-index: 45; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center;
-  background: radial-gradient(70% 60% at 50% 45%, rgba(243, 239, 230, .68), rgba(34, 50, 74, .5)); color: var(--day-ink); }
+  background: radial-gradient(75% 65% at 50% 48%, rgba(253, 249, 240, .95) 0%, rgba(250, 243, 231, .86) 45%, rgba(243, 232, 214, .55) 100%); color: var(--day-ink); }
 .dp-k { margin: 0; font: 600 .85rem "Bricolage Grotesque", sans-serif; letter-spacing: .3em; color: var(--day-clay); }
 .dp-t { margin: 0; font: 700 clamp(1.8rem, 6vw, 3.6rem)/1.2 "Noto Serif TC", serif; white-space: nowrap; }
 .dp-s { margin: 0 0 10px; font: 500 clamp(.95rem, 2.4vw, 1.15rem) "Noto Sans TC", sans-serif; white-space: nowrap; color: #34425a; }
-.day .day-start { display: inline-flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 34px 0 28px; border: 0; border-radius: 999px; background: var(--day-ink); color: #fff5db; font: 700 1.3rem "Noto Sans TC", sans-serif; cursor: pointer; box-shadow: 0 10px 0 rgba(34, 50, 74, .25); transition: transform .15s ease; }
-.day .day-start:hover { transform: translateY(-2px) scale(1.03); }
-.day .day-start:active { transform: translateY(3px) scale(.98); }
+.day .day-start { display: inline-flex; align-items: center; gap: 12px; min-height: 64px; padding: 0 34px 0 28px; border: 0; border-radius: 999px; background: var(--day-ink); color: #fff5db; font: 700 1.3rem "Noto Sans TC", sans-serif; cursor: pointer; transition: transform .15s ease; }
+.day .day-start:hover { transform: scale(1.03); }
+.day .day-start:active { transform: scale(.97); }
 .day .day-start:focus-visible { outline: 3px solid var(--day-clay); outline-offset: 4px; }
 .day-start .tri { width: 0; height: 0; border-left: 16px solid #f1ce59; border-top: 10px solid transparent; border-bottom: 10px solid transparent; }
-.dp-n { margin: 6px 0 0; font: 500 .85rem "Noto Sans TC", sans-serif; color: #34425a; white-space: nowrap; }
+.dp-n { margin: 6px 0 0; font: 500 1rem "Noto Sans TC", sans-serif; color: #34425a; }
 .dp-board { font: 500 .85rem "Noto Sans TC", sans-serif; color: var(--day-ink); }
-@media (prefers-reduced-motion: no-preference) { .day .day-start { animation: dp-breathe 2.4s ease-in-out infinite; } }
-@keyframes dp-breathe { 0%, 100% { box-shadow: 0 10px 0 rgba(34, 50, 74, .25), 0 0 0 0 rgba(241, 206, 89, .5); } 50% { box-shadow: 0 10px 0 rgba(34, 50, 74, .25), 0 0 0 14px rgba(241, 206, 89, 0); } }
 
 /* 16:30 照片：第一版的底片牆（深色底、拍立得、慢慢捲） */
 
@@ -1105,10 +1101,10 @@
 .day .day-card, .day .day-hint { transition: color .6s ease, opacity .2s ease; }
 .day.is-night .day-card { color: #f1ce59; }
 .day.is-night .day-hint { color: #c9cfe0; }
-.day.is-night .day-sound, .day.is-night .day-exit, .day.is-night .day-eggs, .day.is-night .day-auto { color: #fff5db; border-color: rgba(255, 245, 219, .5); background: rgba(10, 12, 30, .5); }
+.day.is-night .day-sound, .day.is-night .day-exit, .day.is-night .day-eggs { color: #fff5db; border-color: rgba(255, 245, 219, .5); background: rgba(10, 12, 30, .5); }
 .day.is-night .day-progress { background: rgba(255, 245, 219, .18); }
 .day.is-night .day-progress i { background: #f1ce59; }
-.day.is-night .day-next, .day[data-scene="end"] .day-btn { background: #f1ce59; color: #0b1330; box-shadow: none; }
+.day[data-scene="end"] .day-btn { background: #f1ce59; color: #0b1330; }
 .day[data-scene="end"] .day-btn.ghost { background: transparent; color: #fff5db; border-color: #fff5db; }
 .day.is-night .day-prev { background: rgba(12, 10, 28, .45); color: #fff5db; border-color: rgba(255, 245, 219, .25); }
 .day.is-night .day-prev:hover, .day.is-night .day-prev.peek { background: rgba(12, 10, 28, .85); }
@@ -1262,3 +1258,70 @@
 /* ===================== v16 ===================== */
 /* 左上角：只留時間 */
 .day .day-card { font: 700 1.15rem/1.2 "Bricolage Grotesque", sans-serif; letter-spacing: .02em; color: var(--day-clay); font-variant-numeric: tabular-nums; }
+
+/* ===================== v17 ===================== */
+/* 上面一排：聲音、大字、自己逛／自動播放（兩格，深色那格是現在的） */
+.day .day-seg { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: 999px; border: 1.5px solid var(--day-ink); background: rgba(255, 253, 247, .9); }
+.day .day-seg button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px 0 11px; border: 0; border-radius: 999px; background: none; color: var(--day-ink); font: 600 .88rem "Noto Sans TC", sans-serif; white-space: nowrap; cursor: pointer; }
+.day .day-seg button:hover { background: rgba(34, 50, 74, .08); }
+.day .day-seg button[aria-pressed="true"] { background: var(--day-ink); color: #fff5db; }
+#day .day-seg svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#day .day-seg svg .f { fill: currentColor; }
+.day .day-big { flex: none; min-height: 42px; padding: 0 15px; border-radius: 999px; border: 1.5px solid var(--day-ink); background: rgba(255, 253, 247, .9); color: var(--day-ink); font: 700 .95rem "Noto Sans TC", sans-serif; white-space: nowrap; cursor: pointer; }
+.day .day-big[aria-pressed="true"] { background: var(--day-mustard); }
+.day .day-seg button:focus-visible, .day .day-big:focus-visible, .day .day-go:focus-visible { outline: 3px solid var(--day-clay); outline-offset: 2px; }
+.day .day-sound { width: 42px; height: 42px; }
+.day.is-night .day-top .day-seg, .day.is-night .day-top .day-big { border-color: rgba(255, 245, 219, .6); background: rgba(10, 12, 30, .55); }
+.day.is-night .day-top .day-seg button, .day.is-night .day-top .day-big { color: #fff5db; }
+.day.is-night .day-top .day-seg button[aria-pressed="true"], .day.is-night .day-top .day-big[aria-pressed="true"] { background: #f1ce59; color: #0b1330; }
+.day-progress { min-width: 24px; }
+/* 下面：一行提示，和「點空白處繼續」 */
+.day-bottom { flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; }
+.day .day-hint { max-width: calc(100vw - 32px); margin: 0; text-align: center; text-wrap: balance; font-size: .95rem; line-height: 1.5; color: var(--day-ink); }
+.day-hint:empty { display: none; }
+.day:not(.can-go) .day-hint { opacity: 0; }
+.day .day-go { display: inline-flex; align-items: center; gap: 4px; min-height: 46px; padding: 0 14px 0 20px; border: 1.5px solid var(--day-ink); border-radius: 999px; background: rgba(255, 253, 247, .92); color: var(--day-ink); font: 600 1rem "Noto Sans TC", sans-serif; cursor: pointer; visibility: hidden; opacity: 0; transform: translateY(10px); transition: opacity .4s ease, transform .4s ease, visibility 0s .4s; }
+.day.can-go[data-mode="explore"] .day-go { visibility: visible; opacity: 1; transform: none; transition: opacity .4s ease, transform .4s ease; }
+.day .day-go:hover { background: #fff; }
+#day .day-go svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.day[data-scene="end"] .day-go, .day[data-mode="auto"] .day-go { display: none; }
+@media (prefers-reduced-motion: no-preference) { .day-go svg { animation: go-nudge 1.6s ease-in-out infinite; } }
+@keyframes go-nudge { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+.day.is-night .day-go { border-color: rgba(255, 245, 219, .6); background: rgba(10, 12, 30, .6); color: #fff5db; }
+.day.can-go[data-mode="explore"] .day-3d canvas { cursor: pointer; }
+/* 封面上的選項 */
+.dp-opts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+/* 16:30 照片：可以前後拖 */
+.pz-scene { touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.pz-scene.grab, .pz-scene.grab .pz-photo { cursor: grabbing; }
+.pz-line { width: 100%; }
+.pz-img img { pointer-events: none; -webkit-user-drag: none; }
+.pz-img::after { transition-duration: 1.1s; }
+.day[data-mode="explore"] .pz-year { bottom: calc(env(safe-area-inset-bottom, 0px) + 24px); }
+@media (max-width: 760px) {
+  .day-top { gap: 6px; padding-left: 12px; padding-right: 12px; }
+  .day .day-seg button { padding: 0 10px; font-size: .84rem; }
+  .day .day-seg svg { display: none; }
+  .day .day-big { padding: 0 12px; }
+  .day .day-hint { font-size: .88rem; }
+  /* 拍立得放中間，照片在畫面正中央顯影，看得到全張 */
+  .pz-cam { right: auto; left: 50%; margin-left: -17vw; }
+  .day[data-mode="explore"] .pz-year { bottom: calc(env(safe-area-inset-bottom, 0px) + 46px + 3.8rem); }
+  .kg.tall .kg-panel { bottom: calc(env(safe-area-inset-bottom, 0px) + 46px + 3.4rem); }
+}
+
+/* ---------- 大字版 ---------- */
+html.big { font-size: 130%; }
+@media (max-width: 760px) {
+  html.big .day .day-seg button { padding: 0 9px; font-size: 16px; }
+  html.big .day .day-big { padding: 0 11px; font-size: 16px; }
+  html.big .day .vo-word { max-width: 82vw; }
+}
+/* 下面多了一行提示和按鈕，獎章的說明卡往上讓 */
+.tr-toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 46px + 3.8rem); }
+.day[data-mode="auto"] .tr-toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 60px); }
+/* 提示不管在什麼背景上都看得清楚 */
+.day .day-hint { padding: 3px 14px; border-radius: 999px; background: rgba(255, 253, 247, .82); }
+.day.is-night .day-hint { background: rgba(10, 12, 30, .55); }
+html.big .day .tr-scene { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 13rem); padding-top: calc(env(safe-area-inset-top, 0px) + 84px); }
+@media (min-width: 761px) { html.big .day .tr-grid { width: min(900px, 100%, calc((100vh - 400px) * 2)); } }

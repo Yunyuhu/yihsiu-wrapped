@@ -73,15 +73,16 @@ a { color: inherit; }
   color: var(--ink);
   background: var(--paper);
   cursor: pointer;
-  box-shadow: 3px 3px 0 var(--ink);
-  transition: transform .12s ease, box-shadow .12s ease;
+  transition: transform .12s ease, filter .12s ease;
 }
-.btn:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
-.btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+/* 按鈕一律不加陰影：滑過去變深一點，按下去縮一點 */
+.btn:hover { filter: brightness(.94); }
+.btn:active { transform: scale(.97); }
 .btn-big { font-size: 1.15rem; padding: .8em 1.6em; }
-.btn-small { font-size: .9rem; padding: .4em .9em; box-shadow: 2px 2px 0 var(--ink); }
+.btn-small { font-size: .9rem; padding: .4em .9em; }
 .btn-pink { background: var(--pink); }
 .btn-ink { background: var(--ink); color: var(--paper); }
+.btn-ink:hover { filter: brightness(1.5); }
 .btn-paper { background: var(--paper); }
 
 /* ---------- 解鎖 ---------- */
@@ -1139,7 +1140,7 @@ a { color: inherit; }
 .wall-tools > * { pointer-events: auto; }
 .gb-acts { display: flex; gap: 8px; }
 .gb-status { margin: 0; flex: 1; min-width: 10em; font-size: .8rem; color: var(--paper); text-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
-.zoom { display: flex; gap: 2px; align-items: center; background: var(--paper); border-radius: 10px; padding: 4px; box-shadow: 0 2px 6px rgba(0, 0, 0, .18); }
+.zoom { display: flex; gap: 2px; align-items: center; background: var(--paper); border-radius: 10px; padding: 4px; border: 2px solid var(--ink); }
 .zoom-btn { min-width: 36px; min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: 700 1rem var(--font-display); cursor: pointer; }
 .zoom-btn:hover { background: var(--paper-2); }
 .zoom-fit { font-size: .85rem; padding: 0 10px; }
@@ -1404,3 +1405,8 @@ a { color: inherit; }
   .story-hint, .intro-prompt { animation: none; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ---------- 大字版 ---------- */
+.board-acts { display: flex; gap: 8px; }
+[data-big][aria-pressed="true"].btn { background: #f1ce59; }
+html.big body { font-size: 1rem; }

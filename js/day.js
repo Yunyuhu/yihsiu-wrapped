@@ -8,7 +8,8 @@ window.Day = (() => {
   const $ = (id) => document.getElementById(id);
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const touch = () => matchMedia("(pointer: coarse)").matches;
-  if (window.gsap) gsap.ticker.lagSmoothing(80, 33);
+  const PACE = .8;   // 動畫整體的速度：1 是原速，越小越慢
+  if (window.gsap) { gsap.ticker.lagSmoothing(80, 33); gsap.globalTimeline.timeScale(PACE); }
   let D = null;
   let ui = null;
   let active = false;
@@ -78,7 +79,47 @@ window.Day = (() => {
     }
   }
 
-  /* ---------- 外框：行程表、字卡、提示、下一站 ---------- */
+  /* ---------- 自己逛／自動播放 ---------- */
+  const SEG = `<div class="day-seg" role="group" aria-label="怎麼看">
+          <button type="button" data-m="explore" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0 0V8.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-.7a6 6 0 0 1-4.6-2.2L4.4 15a1.6 1.6 0 0 1 2.4-2.1L9 14.8z"/></svg>自己逛</button>
+          <button type="button" data-m="auto" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M8 5.5v13l10.5-6.5z"/></svg>自動播放</button>
+        </div>`;
+  function syncMode() {
+    $("day").dataset.mode = auto ? "auto" : "explore";
+    document.querySelectorAll("#day [data-m]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.m === "auto") === auto)));
+  }
+  function setMode(v) {
+    if (v === auto) return;
+    auto = v;
+    try { localStorage.setItem("day-mode", auto ? "auto" : "explore"); } catch { /* 無痕 */ }
+    syncMode();
+    if (!started) return;
+    note(auto ? "<b>自動播放</b>會自己一段一段播下去。" : "<b>自己逛</b>看夠了，點一下空白處就往下走。", 3600);
+    if (auto) autoNext(3500); else clearTimeout(autoTimer);
+  }
+
+  /* ---------- 點空白處繼續 ---------- */
+  const NOT_BLANK = "a, button, input, select, textarea, label, [role=button], [role=dialog], .day-top, .day-note, .day-poster, .punch, .cal-pop, .mt-read, .pz-view, .kg-screen, .kg-panel, .sh-book, .sh-quote, .en-scene";
+  let readyTimer = 0;
+  /* 這一段的開場演完了，可以往下走 */
+  function ready() { clearTimeout(readyTimer); $("day").classList.add("can-go"); }
+  function notReady(ms) { $("day").classList.remove("can-go"); clearTimeout(readyTimer); if (started) readyTimer = setTimeout(ready, ms); }
+  function bindBlank(root) {
+    let down = null;
+    root.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; }, true);
+    root.addEventListener("click", (e) => {
+      if (!started || busy || !root.classList.contains("can-go") || current >= SCENES.length - 1) return;
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8) return;   // 拖拉不算
+      const t = e.target;
+      if (t.closest(NOT_BLANK)) return;
+      if (t.closest(".sh-stage") && !document.querySelector(".sh-book.all")) return;   // 躲貓貓還在抓，沒點到不算
+      if (t.tagName === "CANVAS" && World.hit()) return;
+      ripple(e.clientX, e.clientY);
+      next();
+    });
+  }
+
+  /* ---------- 外框：行程表、字卡、提示 ---------- */
   function buildUI() {
     const root = $("day");
     root.innerHTML = `
@@ -110,14 +151,15 @@ window.Day = (() => {
         <ol class="day-plan" id="day-plan" aria-label="今天的行程"></ol>
         <div class="day-progress" aria-hidden="true"><i id="day-progress"></i></div>
         <button class="day-sound" id="day-music" type="button" aria-pressed="false" aria-label="開啟聲音"></button>
-        <button class="day-auto" id="day-auto" type="button" aria-pressed="true">自動播放</button>
+        <button class="day-big" type="button" data-big aria-pressed="false">大字</button>
+        ${SEG}
         <span class="day-eggs" id="day-eggs" aria-live="polite"></span>
         <a class="day-exit" href="#board">佈告欄</a>
       </header>
       <div class="day-card" id="day-card" aria-live="polite"></div>
       <footer class="day-bottom">
         <p class="day-hint" id="day-hint"></p>
-        <button class="day-next" id="day-next" type="button">下一站</button>
+        <button class="day-go" id="day-go" type="button">點空白處繼續<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg></button>
       </footer>
       <button class="day-prev" id="day-prev" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5"/></svg><span class="day-prev-l" id="day-prev-l"></span></button>
       <div class="day-fx" id="day-fx"></div>`;
@@ -130,17 +172,13 @@ window.Day = (() => {
       li.append(b);
       plan.append(li);
     });
-    $("day-next").addEventListener("click", () => { if (!busy) next(); });
+    $("day-go").addEventListener("click", () => { if (!busy) next(); });
     $("day-prev").addEventListener("click", () => prev());
     $("day-music").addEventListener("click", () => Music.toggle());
-    const ab = $("day-auto");
-    const syncAuto = () => {
-      ab.setAttribute("aria-pressed", String(auto));
-      ab.textContent = auto ? "自動播放" : "自己逛";
-      $("day").dataset.mode = auto ? "auto" : "explore";
-    };
-    syncAuto();
-    ab.addEventListener("click", () => { auto = !auto; try { localStorage.setItem("day-auto", auto ? "1" : "0"); } catch { /* 無痕 */ } syncAuto(); if (auto) autoNext(5000); else clearTimeout(autoTimer); });
+    root.addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m === "auto"); });
+    syncMode();
+    BigText.sync();
+    bindBlank(root);
     // 有人在動手玩，就晚一點再換下一段
     $("day").addEventListener("pointerdown", () => { if (autoTimer) autoNext(Math.max(6000, autoMs)); });
     setTimeout(() => updateEggs(false));
@@ -218,7 +256,7 @@ window.Day = (() => {
         el.style.pointerEvents = "none";
         punchTL = null;
         if (reveal) reveal();
-      }, null, o.word ? 1.55 : 1.85);
+      }, null, o.word ? 1.7 : 2.05);
     el.addEventListener("pointerdown", () => tl.timeScale(2.5));   // 點一下快轉
   }
   /* 用大數字換到下一段 */
@@ -268,10 +306,11 @@ window.Day = (() => {
   });
 
   /* ---------- 自動播放：每一段播完，等一下就換下一段 ---------- */
-  let auto = true;
-  try { auto = localStorage.getItem("day-auto") !== "0"; } catch { /* 無痕 */ }
+  let auto = false;   // 預設自己逛
+  try { auto = localStorage.getItem("day-mode") === "auto"; } catch { /* 無痕 */ }
   let autoTimer = 0, autoMs = 0;
   function autoNext(ms) {
+    if (ms > 400) ms *= 1.3;
     clearTimeout(autoTimer);
     autoTimer = 0;
     autoMs = ms;
@@ -290,6 +329,7 @@ window.Day = (() => {
     if (!s) return;
     clearTimeout(autoTimer);
     autoTimer = 0;
+    notReady(13000);
     if (s.slug === "gate") World.toDesk();
     else if (s.slug === "desk") World.dive();
     else if (s.slug === "vr") VR.out();
@@ -324,6 +364,7 @@ window.Day = (() => {
     const s = SCENES[i];
     setPlan();
     card(s);
+    notReady(opts.back || reducedMotion() ? 1500 : s.slug === "desk" ? 26000 : 14000);
     $("day").dataset.scene = s.slug;
     if (history.replaceState && location.hash !== `#day-${s.slug}`) history.replaceState(null, "", `#day-${s.slug}`);
     $("day-fx").querySelectorAll(".fx-paper, .fx-dialog").forEach((el) => { if (!gsap.isTweening(el)) el.remove(); });
@@ -1048,7 +1089,7 @@ window.Day = (() => {
       campus.visible = true;
       room.visible = false;
       parked = false;
-      hint("點車子按喇叭；點研究大樓，走進去");
+      hint("點車子，按一下喇叭");
       const C = (x, y, z) => v3().set(CAMPUS_X + x, y, z);
       car.position.set(-21, 0, 13.8);
       car.rotation.y = 0;
@@ -1061,7 +1102,7 @@ window.Day = (() => {
       // 出門時綿綿細雨、天色矇矓；離學校越近，天越晴
       const sky = { w: reducedMotion() ? 0 : 1 };
       applyWeather(sky.w);
-      gateTL = gsap.timeline({ paused: !started, onComplete: () => { parked = true; later(.1, () => punch("gate", { reveal: () => autoNext(60) })); } })
+      gateTL = gsap.timeline({ paused: !started, onComplete: () => { parked = true; later(.1, () => punch("gate", { reveal: () => { ready(); autoNext(1200); } })); } })
         .call(() => { if (sky.w > 0) Sfx.play("rain"); }, null, 0)
         .to(sky, { w: 0, duration: 2.8, ease: "sine.inOut", onUpdate: () => applyWeather(sky.w) }, .5)
         .to(car.position, { x: 5.8, duration: 2.8, ease: "power1.inOut" }, .2)
@@ -1075,14 +1116,16 @@ window.Day = (() => {
     const gate = { cam: null, look: null };
     function gateClick(e) {
       raycaster.setFromCamera(ndc(e), camera);
-      if (raycaster.intersectObject(car, true).length) { honk(e); return; }
-      if (raycaster.intersectObjects(campus.userData.tower, false).length) { toDesk(); return; }
+      if (raycaster.intersectObject(car, true).length) { honk(e); return true; }
       if (raycaster.intersectObject(campus.userData.gate, true).length) {
         gsap.fromTo(campus.userData.gate.scale, { y: .92 }, { y: 1, duration: .6, ease: "elastic.out(1.2, .4)" });
         note("<b>政大正門</b>紅褐色的石碑上，金色直書「國立政治大學」。", 3000);
+        return true;
       }
+      return false;
     }
-    /* 鏡頭沿著研究大樓往上，鑽進 8 樓那扇亮著的 813 */
+    /* 一架紙飛機從遠方飛過來，繞到研究大樓前面，飛向 8 樓的 813；鏡頭跟在後面，溶接到房間裡繼續飛 */
+    let trail = null;
     function toDesk() {
       if (busy) return;
       busy = true;
@@ -1090,12 +1133,41 @@ window.Day = (() => {
       clearDesk();
       clearPunch();
       if (reducedMotion()) { go(current + 1, { from: "gate" }); return; }
-      const camPos = gate.cam, look = gate.look;
-      const f = Math.max(1, Math.min(2, 1.45 / camera.aspect));
-      gsap.timeline({ onComplete: () => { dissolve(.7); go(current + 1, { from: "gate" }); } })
-        .to(camPos, { x: CAMPUS_X + campus.userData.w813.x, y: campus.userData.w813.y + .15, z: 4 + 3 * f, duration: 1.4, ease: "power2.inOut" }, 0)
-        .to(look, { x: CAMPUS_X + campus.userData.w813.x, y: campus.userData.w813.y, z: -4, duration: 1.4, ease: "power2.inOut" }, 0)
-        .to(camPos, { z: -3.2, duration: .55, ease: "power2.in" }, 1.4);
+      const C = (x, y, z) => v3().set(CAMPUS_X + x, y, z), w8 = campus.userData.w813;
+      const cam0 = camera.position.clone(), look0 = gate.look.clone();
+      const n = Math.min(1, camera.aspect / 1.5), X = (a, b) => b + (a - b) * n;   // 直式手機：往中間收，才看得到
+      const curve = new T.CatmullRomCurve3([C(X(-27, -12), 19, -52), C(X(-19, -10), 15.4, -16), C(X(-12, -7), 12.4, 6), C(X(-4.5, -3.5), 9.8, 12), C(w8.x + .2, w8.y + .5, 6), C(w8.x, w8.y, -3.6)], false, "centripetal");
+      // 飛過的地方留下一串小點
+      if (!trail) {
+        trail = new T.InstancedMesh(new T.SphereGeometry(.13, 8, 6), new T.MeshBasicMaterial({ color: 0xad4f36, toneMapped: false }), 30);
+        trail.frustumCulled = false;
+        scene.add(trail);
+      }
+      const m4 = new T.Matrix4();
+      for (let i = 0; i < 30; i++) { const p = curve.getPointAt(i / 40), z = 1.7 - i / 30; trail.setMatrixAt(i, m4.makeScale(z, z, z).setPosition(p)); }
+      trail.instanceMatrix.needsUpdate = true;
+      trail.count = 0;
+      trail.visible = true;
+      planeMesh.visible = true;
+      Sfx.play("whoosh");
+      const o = { u: 0 }, sm = (x) => { const k = Math.max(0, Math.min(1, x)); return k * k * (3 - 2 * k); };
+      const lk = v3(), bk = v3(), win = C(w8.x, w8.y, -4);
+      chase = () => {
+        const u = o.u, p = curve.getPointAt(u), a = curve.getPointAt(Math.min(1, u + .02));
+        planeMesh.position.copy(p);
+        if (u < .975) planeMesh.lookAt(a);
+        planeMesh.rotateZ(1.05 * (1 - sm(u * 1.25)) + Math.sin(u * 15) * .22 * (1 - u));   // 遠的時候側身，看得到整片機翼
+        planeMesh.scale.setScalar(11 + (.5 - 11) * sm(u * 1.12));
+        trail.count = Math.max(0, Math.min(30, Math.floor(u * 40) - 2));
+        trail.visible = u < .72;
+        // 前半段鏡頭留在原地、大樓一直在畫面裡，只跟著飛機微微轉頭；後半段才跟在飛機後面飛向窗戶
+        const k = sm((u - .42) / .58), w = sm((u - .3) / .55);
+        if (u < .975) bk.copy(p).sub(a).normalize();
+        camera.position.lerpVectors(cam0, lk.copy(p).addScaledVector(bk, 7 - 5.1 * k).add(v3().set(0, .8 - .6 * k, 0)), k);
+        lk.copy(look0).lerp(win, w).lerp(p, .34 * sm(u / .3) * (1 - w) + w * Math.max(k, .25));
+        camera.lookAt(lk);
+      };
+      q(gsap.to(o, { u: 1, duration: 4, ease: "sine.inOut", onComplete: () => { dissolve(.8); trail.visible = false; go(current + 1, { from: "gate" }); } }));
     }
 
     /* ---------- 09:00 書桌：老師坐下來，打開電腦 ---------- */
@@ -1157,7 +1229,7 @@ window.Day = (() => {
       cam.tx = 0; cam.tz = -.2;
       cam.ox = 0; cam.oz = 0; cam.k = 1;
       resetGrowth();
-      hint("房間裡的東西都可以點；點筆電，看老師的螢幕");
+      hint("點點看：行事曆、書架、時鐘、筆電");
       if (reducedMotion()) { fig.root.visible = true; sitDown(); autoNext(2500); return; }
       planeIn();
     }
@@ -1167,12 +1239,13 @@ window.Day = (() => {
       planeMesh.visible = true;
       planeMesh.scale.setScalar(1);
       Sfx.play("whoosh");
-      const curve = new T.CatmullRomCurve3([v3().set(2.4, 2.4, -8), v3().set(1.5, 1.7, -4.6), v3().set(1.29, 1.5, -2.67), v3().set(.85, 1.2, -2.15), v3().set(.2, .86, -1.95)]);
+      const curve = new T.CatmullRomCurve3([v3().set(1.33, 1.56, -5), v3().set(1.31, 1.54, -3.8), v3().set(1.29, 1.5, -2.67), v3().set(.85, 1.2, -2.15), v3().set(.2, .86, -1.95)]);   // 接著校門口那一段：已經在窗外了
       const o = { u: 0 };
       chase = () => {
         const u = Math.min(1, o.u);
         const p = curve.getPointAt(u), ahead = curve.getPointAt(Math.min(1, u + .02));
         planeMesh.position.copy(p);
+        planeMesh.scale.setScalar(.5 + .5 * Math.min(1, u * 2));
         if (u < .995) planeMesh.lookAt(ahead);
         planeMesh.rotateZ(Math.sin(u * 12) * .2 * (1 - u));
         const back = p.clone().sub(ahead).normalize().multiplyScalar(1.7).add(p).add(v3().set(0, .35, 0));
@@ -1202,11 +1275,11 @@ window.Day = (() => {
       const at = v3().set(2.5, 1.75, 1.3), look = v3().set(-3.03, 1.4, 0);
       chase = () => { camera.position.copy(at); camera.lookAt(look); };
     }
-    /* 行事曆：翻過 18 個學期，再列出開過的課 */
+    /* 行事曆：從 106 上翻到 115 上（19 個學期），再列出開過的課 */
     function calendarShow(flow) {
       const F = D.copy.facts;
       const years = [];
-      for (let y = 106; years.length < (F.semesters || 18); y++) { years.push(`${y} 上`); if (years.length < (F.semesters || 18)) years.push(`${y} 下`); }
+      for (let y = 106; years.length < (F.semesters || 19); y++) { years.push(`${y} 上`); if (years.length < (F.semesters || 19)) years.push(`${y} 下`); }
       const top = (F.top_courses || []).slice(0, 5);
       const max = Math.max(...top.map((c) => c[1]), 1);
       document.querySelectorAll(".cal-pop").forEach((x) => x.remove());
@@ -1231,6 +1304,7 @@ window.Day = (() => {
         if (!flow || mode !== "desk") return;
         moveCam(isoPos(), v3().set(cam.tx, cam.ty, cam.tz), .8, () => {
           chase = null;
+          if (!auto) ready();
         });
         if (!auto) return;
         // 自動播放：鏡頭往後退的同時，老師快步走到桌邊坐下、打開電腦
@@ -1453,6 +1527,7 @@ window.Day = (() => {
       g.setAttribute("position", new T.Float32BufferAttribute(v, 3));
       g.computeVertexNormals();
       const m = new T.Mesh(g, new T.MeshStandardMaterial({ color: 0xfffdf6, roughness: .8, side: T.DoubleSide }));
+      m.add(new T.LineSegments(new T.EdgesGeometry(g), new T.LineBasicMaterial({ color: 0x22324a, transparent: true, opacity: .9 })));
       m.castShadow = true;
       return m;
     }
@@ -1557,6 +1632,25 @@ window.Day = (() => {
       const p = new T.Vector3();
       return raycaster.ray.intersectPlane(new T.Plane(new T.Vector3(0, 1, 0), 0), p) ? p : null;
     }
+    /* 點到東西就做事、回傳 true；點到空白回傳 false（交給 bindBlank 往下走） */
+    let lastHit = false;
+    function hitAt(e) {
+      if (busy) return true;
+      if (mode === "gate") return !!gateClick(e);
+      if (chase && mode === "desk") return true;
+      const t = pickHot(e);
+      if (pickFig(e)) {
+        ripple(e.clientX, e.clientY);
+        if (mode === "meeting") {
+          wave();
+          const lines = goldenLines();
+          if (lines.length) note(`<b>老師說</b>「${lines[poke.i++ % lines.length]}」`, 3200);
+        } else poke();
+        return true;
+      }
+      if (t) { ripple(e.clientX, e.clientY); activate(t); return true; }
+      return false;
+    }
     function bind() {
       const el = renderer.domElement;
       let down = null;
@@ -1571,21 +1665,7 @@ window.Day = (() => {
         const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 8;
         down = null;
         if (moved) return;
-        if (mode === "gate") { if (!busy) gateClick(e); return; }
-        if (busy || (chase && mode === "desk")) return;
-        ripple(e.clientX, e.clientY);
-        if (mode === "meeting") {
-          if (pickFig(e)) {
-            wave();
-            const lines = goldenLines();
-            if (lines.length) note(`<b>老師說</b>「${lines[poke.i++ % lines.length]}」`, 3200);
-            return;
-          }
-        } else if (pickFig(e)) { poke(); return; }
-        const t = pickHot(e);
-        if (t) { activate(t); return; }
-        const p = pickFloor(e);
-        if (p) walkTo(p.x, p.z);
+        lastHit = hitAt(e);
       });
       el.addEventListener("pointerleave", () => setHover(null));
     }
@@ -1712,7 +1792,7 @@ window.Day = (() => {
         if (d > .08) { ix = dx / d; iz = dz / d; if (d < .4) { ix *= d / .4; iz *= d / .4; } }
         else { me.target = null; const cb = me.arrive; me.arrive = null; if (cb) cb(); }
       }
-      const max = intro && intro.fast ? 3.4 : 2.1, acc = 12;
+      const max = intro && intro.fast ? 2.8 : 2.1, acc = 12;
       me.vx += (ix * max - me.vx) * Math.min(1, acc * dt);
       me.vz += (iz * max - me.vz) * Math.min(1, acc * dt);
       const p = collide(me.x + me.vx * dt, me.z + me.vz * dt);
@@ -1922,7 +2002,8 @@ window.Day = (() => {
       cam.tx = -1.1; cam.tz = .1;
       dusk.v = 0;
       applyNight(0);
-      hint("點一句話，讀整封信；點門外的桃樹看看");
+      hint("");
+      later(wait + 3, ready);
       resetGrowth();
       Object.assign(meet, { list: (D.messages || []).filter((m) => m.quote || m.body), grown: 0, done: false });
       const layer = h("div", { class: "vo-layer", id: "vo-layer", "aria-label": "大家的話" });
@@ -1954,8 +2035,8 @@ window.Day = (() => {
       let W = 0, H = 0, lanes = 0, lw = 0, speed = 0, air = 0, nextAt = [], order = [];
       const plan = () => {
         W = layer.clientWidth; H = layer.clientHeight;
-        lanes = W >= 1100 ? 4 : W >= 760 ? 3 : 2;
-        lw = W / lanes; speed = Math.max(90, H / (W < 700 ? 5.4 : 7.2)); air = W < 700 ? 22 : 96;
+        lanes = W >= (BigText.on() ? 1280 : 1100) ? 4 : W >= 760 ? 3 : BigText.on() ? 1 : 2;
+        lw = W / lanes; speed = Math.max(90, H / (W < 700 ? 5.4 : 7.2)); air = W < 700 ? 22 : 84;
         const t = gsap.ticker.time - t0;
         nextAt = Array.from({ length: lanes }, (_, k) => t + k * .42);
         order = shuffle(nextAt.map((_, k) => k));
@@ -1983,7 +2064,7 @@ window.Day = (() => {
             const w = el.offsetWidth, hh = el.offsetHeight, free = Math.max(0, lw - w - 12);
             el.style.left = `${(k * lw + 6 + Math.random() * free).toFixed(0)}px`;
             el.style.setProperty("--sw", `${(3 + Math.random() * 2).toFixed(1)}s`);
-            nextAt[k] = t + (hh + air + Math.random() * 40) / speed;
+            nextAt[k] = t + (hh + air + Math.random() * 40) / (speed * PACE);
             const tw = gsap.fromTo(el, { y: -hh * .4 }, { y: H - hh * .5, duration: (H - hh * .1) / speed, ease: "none", onComplete: () => el.remove(),
               onUpdate() { const k = this.progress(); el.style.opacity = Math.max(0, Math.min(1, k * 11, (1 - k) * 8)).toFixed(2); } });
             el.addEventListener("pointerenter", () => tw.timeScale(.15));
@@ -2156,6 +2237,7 @@ window.Day = (() => {
       cancelAnimationFrame(raf);
       keys.clear();
       if (gateTL) { gateTL.kill(); gateTL = null; }
+      if (trail) trail.visible = false;
       clearDesk();
       povOff();
       setHover(null);
@@ -2177,11 +2259,10 @@ window.Day = (() => {
     }
     function fallback() {
       $("day-2d").innerHTML = `<div class="day-flat"><p>清晨 5 點起床，7 點開車到學校，研究大樓 813 的門打開了。</p><p>白板上寫著今天的行程，桌上放著一疊 321。今天，換我們交給您。</p></div>`;
-      hint("按「下一站」出發。");
     }
 
     function play() { if (gateTL && gateTL.paused()) gateTL.play(); }
-    return { enter, pause, key, toNight, toDesk, dive, play, laptop: () => (ok && running && mode === "vr" ? povAim() : null) };
+    return { enter, pause, key, toNight, toDesk, dive, play, hit: () => lastHit, laptop: () => (ok && running && mode === "vr" ? povAim() : null) };
   })();
 
   /* 換場景時的點擊漣漪 */
@@ -2228,7 +2309,7 @@ window.Day = (() => {
           </div>
           <aside class="kg-panel" id="kg-panel" aria-live="polite"></aside>
         </section>`;
-      hint("點議題看論文；點小圓點，看是哪一篇；議題可以拖著走");
+      hint("點一個圓，看這個議題的論文");
       busy = false;
       alive = true; sel = -1; lastTouch = 0; tourAt = now();
       layout();
@@ -2284,7 +2365,8 @@ window.Day = (() => {
       gsap.to("#kg-svg", { xPercent: 0, duration: .5, ease: "power2.inOut", clearProps: "transform" });
       gsap.fromTo(".kg-panel", { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: .35, delay: .2, ease: "power2.out" });
       if (sel < 0) select(0);
-      if (auto) autoNext(4300);
+      ready();
+      if (auto) autoNext(4600);
     }
     /* 螢幕落在畫面的哪裡，由 3D 筆電決定；沒有 3D 就放在正中間 */
     function layout() {
@@ -2400,7 +2482,7 @@ window.Day = (() => {
       const pad = 14, w = x1 - x0 + pad * 2, hh = y1 - y0 + pad * 2;
       const s = Math.min(W / w, H / hh);
       svg.attr("viewBox", `${(x0 - pad).toFixed(1)} ${(y0 - pad).toFixed(1)} ${w.toFixed(1)} ${hh.toFixed(1)}`).attr("preserveAspectRatio", "xMidYMid meet");
-      const fs = (W < 400 ? 10 : W < 520 ? 11.5 : 13) / s;
+      const fs = (W < 400 ? 10 : W < 520 ? 11.5 : 13) * (BigText.on() ? 1.22 : 1) / s;
       svg.style("--fs", `${fs.toFixed(2)}px`);
       svg.selectAll(".kg-name").attr("y", (n) => n.r + fs * 1.15);   // 名稱放在圓的下面，不要壓到圓
       map.classList.toggle("small", W < 400);
@@ -2439,7 +2521,7 @@ window.Day = (() => {
     /* 閒著的時候，自己一個一個議題逛 */
     function tour() {
       if (!alive || !grown || busy || reducedMotion() || !tNodes.length) return;
-      if (now() - lastTouch < (auto ? 2500 : 6000) || now() - tourAt < (auto ? 1400 : 5200)) return;
+      if (now() - lastTouch < (auto ? 2500 : 6000) || now() - tourAt < (auto ? 1900 : 6000)) return;
       select((sel + 1) % tNodes.length);
     }
     function out() {
@@ -2470,6 +2552,7 @@ window.Day = (() => {
       if (ro) { ro.disconnect(); ro = null; }
       svg = null;
     }
+    window.addEventListener("bigtext", () => { if (alive) { layout(); fit(); } });
     return { enter, out, leave, warm };
   })();
 
@@ -2561,7 +2644,7 @@ window.Day = (() => {
             <span class="tr-ico">${ICON[x.kind]}</span><b>${x.t}</b></button>`).join("")}</div>
           <div class="tr-toast" id="tr-toast" aria-live="polite"></div>
         </section>`;
-      hint(`${nick.length} 個稱號、${ach.length} 個隱藏成就；點獎章，看是誰給的`);
+      hint("點獎章，看是誰給的");
       document.querySelectorAll(".tr-medal").forEach((b) => b.addEventListener("click", (e) => { ripple(e.clientX, e.clientY); unlock(+b.dataset.i, true); }));
       busy = false;
       const medals = [...document.querySelectorAll(".tr-medal")], cs = [...document.querySelectorAll(".tr-h")];
@@ -2592,6 +2675,7 @@ window.Day = (() => {
         .to(".tr-award", { scale: .8, autoAlpha: 0, duration: .25 }, b0)
         .set("#tr-grid", { autoAlpha: 1 }, b0 + .4)
         .fromTo(medals, { scale: .2, autoAlpha: 0 }, { scale: 1, autoAlpha: 1, stagger: .02, duration: .35, ease: "back.out(2)" }, b0 + .4);
+      tl.call(ready, null, b0 + 1);
       if (!auto) { tl.call(() => unlock(0), null, b0 + 1.2); return; }
       medals.forEach((m, i) => tl.call(() => unlock(i, false, true), null, b0 + .75 + i * .11));
       const b1 = b0 + .75 + medals.length * .11 + .1;
@@ -2651,8 +2735,10 @@ window.Day = (() => {
      16:30 照片：閃光燈一閃，拍立得幫大家拍一張，接著一直吐出照片
      ===================================================================== */
   const Photos = (() => {
-    let list = [], idx = 0, alive = false, loop = null, intro = null, boost = 0, geo = null, viewing = false, onResize = null, wait = null;
+    let list = [], idx = 0, alive = false, loop = null, intro = null, boost = 0, geo = null, viewing = false, onResize = null, wait = null, resume = null;
     const o = { off: 0 };
+    // 往回拖：x 是把整條繩子往右拉了多少（0 就是最新的那一張）
+    const drag = { x: 0, on: false, moved: false };
     const CAMERA = `<svg viewBox="0 0 240 170" aria-hidden="true">
       <rect x="10" y="20" width="220" height="140" rx="22" fill="#f4f1ea" stroke="#1c1a22" stroke-width="4"/>
       <rect x="10" y="118" width="220" height="42" rx="0" fill="#e7e2d8"/><path d="M10 118h220" stroke="#1c1a22" stroke-width="3"/>
@@ -2665,15 +2751,26 @@ window.Day = (() => {
     </svg>`;
     /* 自動播放時間短：從每一年挑幾張，讓 2019 到 2026 都出現 */
     const pickEven = (a, n) => (a.length <= n ? a : Array.from({ length: n }, (_, k) => a[Math.round(k * (a.length - 1) / (n - 1))]));
-    let hold = [];
-    function warm() {
-      if (hold.length) return;
-      hold = pickEven(sortedPhotos(), 14).slice(0, 6).map((p) => { const im = new Image(); im.decoding = "async"; im.addEventListener("load", () => { if (im.decode) im.decode().catch(() => {}); }); loadPhoto(im, p); return im; });
+    /* 照片先抓好、解碼好，輪到它的時候才不會一片黑 */
+    const ahead = new Map();
+    function fetchPhoto(p) {
+      if (!p || ahead.has(p)) return ahead.get(p);
+      const img = h("img", { alt: p.caption || "", decoding: "async", draggable: "false" });
+      const done = new Promise((ok) => {
+        img.addEventListener("load", () => (img.decode ? img.decode().catch(() => {}) : Promise.resolve()).then(ok), { once: true });
+        img.addEventListener("error", ok, { once: true });
+        setTimeout(ok, 8000);
+      });
+      loadPhoto(img, p);
+      ahead.set(p, { img, done });
+      return ahead.get(p);
     }
+    function warm() { (auto ? pickEven(sortedPhotos(), 10) : sortedPhotos()).slice(0, 4).forEach(fetchPhoto); }
     function enter(opts = {}) {
       $("day-3d").style.opacity = "0";
-      list = auto ? pickEven(sortedPhotos(), 14) : sortedPhotos();
+      list = auto ? pickEven(sortedPhotos(), 10) : sortedPhotos();
       idx = 0; boost = 0; o.off = 0; viewing = false; alive = true; geo = null;
+      Object.assign(drag, { x: 0, on: false, moved: false });
       $("day-2d").innerHTML = `
         <section class="pz-scene" id="pz-scene" aria-label="16:30 大家拍的照片">
           <p class="pz-year" id="pz-year" aria-hidden="true"></p>
@@ -2682,13 +2779,11 @@ window.Day = (() => {
           <div class="pz-cam" id="pz-cam">${CAMERA}<span class="pz-speed" id="pz-speed" aria-hidden="true"></span></div>
           <div class="pz-view" id="pz-view" role="dialog" aria-label="照片大圖" hidden><button type="button" class="pz-close" aria-label="關閉大圖">×</button><img alt=""><p></p></div>
         </section>`;
-      hint("往下滾或滑一下，拍立得吐得更快；點照片看大圖");
+      hint("左右拖拉，可以回頭看照片");
       const sc = $("pz-scene");
       $("pz-view").addEventListener("click", (e) => { if (e.target === e.currentTarget || e.target.closest(".pz-close")) closeView(); });
-      sc.addEventListener("wheel", (e) => push(Math.abs(e.deltaY) + Math.abs(e.deltaX)), { passive: true });
-      let ty = null;
-      sc.addEventListener("touchstart", (e) => { ty = e.touches[0].clientY; }, { passive: true });
-      sc.addEventListener("touchmove", (e) => { const y = e.touches[0].clientY; if (ty != null) push(Math.abs(y - ty) * 3); ty = y; }, { passive: true });
+      sc.addEventListener("wheel", (e) => { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pull(-e.deltaX); else push(Math.abs(e.deltaY)); }, { passive: true });
+      bindDrag(sc);
       measure();
       onResize = () => measure();
       window.addEventListener("resize", onResize);
@@ -2696,8 +2791,9 @@ window.Day = (() => {
       busy = false;
       if (!list.length) return;
       if (reducedMotion()) {
-        for (let k = 0; k < 8; k++) { eject(true); o.off += geo.slot; }
+        for (let k = 0; k < list.length; k++) { eject(true); o.off += geo.slot; }
         applyOff();
+        ready();
         autoNext(9000);
         return;
       }
@@ -2705,7 +2801,8 @@ window.Day = (() => {
         // 剛剛 14:00 已經閃過燈、拍過了，直接開始吐
         wait = gsap.delayedCall(1.25, () => { wait = null; measure(); cycle(); });
         gsap.from("#pz-cam", { scale: .3, autoAlpha: 0, duration: .5, delay: 1.2, ease: "back.out(2)" });
-        autoNext(17000);
+        gsap.delayedCall(4, () => { if (alive) ready(); });
+        autoNext(30000);
         return;
       }
       // 一進來：拍立得對著你，閃光燈一閃，你被拍了一張
@@ -2729,8 +2826,8 @@ window.Day = (() => {
         .to(".pz-bulb", { attr: { fill: "#e9eef6" }, duration: .4 }, 1.5)
         .to(cam, { x: 0, y: 0, scale: 1, duration: .9, ease: "power3.inOut" }, 1.8)
         .to("#pz-line", { autoAlpha: 1, duration: .4 }, 2.4)
-        .call(() => { flash.remove(); smile.remove(); intro = null; measure(); cycle(); }, null, 2.75);
-      autoNext(18000);
+        .call(() => { flash.remove(); smile.remove(); intro = null; measure(); cycle(); ready(); }, null, 2.75);
+      autoNext(30000);
     }
     /* 照片的大小、出口和晾衣繩的位置，都跟著視窗算 */
     function measure() {
@@ -2746,43 +2843,51 @@ window.Day = (() => {
       strip.style.top = `${geo.lineY}px`;
       const ln = $("pz-line");
       ln.style.top = `${geo.lineY}px`;
-      ln.style.width = `${geo.slotX}px`;
       if (old && (old.W !== geo.W || Math.abs(old.slotX - geo.slotX) > 1)) {
-        const kids = [...strip.children];
-        kids.forEach((el, j) => { el.style.left = `${o.off + geo.slotX - W / 2 - (kids.length - 1 - j) * geo.slot}px`; });
+        o.off = o.off / old.slot * geo.slot;
+        [...strip.children].forEach((el) => { el.style.left = `${+el.dataset.k * geo.slot + geo.slotX - W / 2}px`; });
         applyOff();
       }
     }
-    /* 一張一張吐：先從出口滑出來，再沿著繩子往左移一格 */
+    /* 一張一張吐：從出口滑出來 → 等照片抓好、顯影 → 顯影完才沿著繩子往左移一格 */
     function cycle() {
       if (!alive || !geo) return;
-      if (auto && idx >= list.length) { loop = null; autoNext(900); return; }   // 自動播放：挑好的照片吐完就走，不重頭再吐
-      const fig = eject(false);
-      loop = gsap.timeline({ onComplete: cycle });
-      if (fig) {
-        const Y = $("pz-year"), y = fig.dataset.y;
-        if (Y && y && Y.textContent !== y) { Y.textContent = y; gsap.fromTo(Y, { scale: .6, autoAlpha: 0, rotate: -6 }, { scale: 1, autoAlpha: 1, rotate: 0, duration: .5, ease: "back.out(2.4)" }); Sfx.play("pop"); }
-        loop.fromTo(fig, { yPercent: -101 }, { yPercent: 0, duration: .8, ease: "power1.out" })
-          .call(() => { fig.parentNode.classList.add("out"); fig.classList.add("dev"); });
-      }
-      loop.to(o, { off: o.off + geo.slot, duration: .75, ease: "power2.inOut", onUpdate: applyOff }, "+=.12");
+      if (idx >= list.length) { loop = null; ready(); if (auto) autoNext(1600); else hint("洗完了。左右拖拉，可以回頭看照片"); return; }
+      const p = list[idx], fig = eject(false), me = loop = gsap.timeline({ onComplete: cycle });
+      list.slice(idx, idx + 2).forEach(fetchPhoto);   // 先抓後面兩張
+      const Y = $("pz-year"), y = fig.dataset.y;
+      if (Y && y && Y.textContent !== y) { Y.textContent = y; gsap.fromTo(Y, { scale: .6, autoAlpha: 0, rotate: -6 }, { scale: 1, autoAlpha: 1, rotate: 0, duration: .5, ease: "back.out(2.4)" }); Sfx.play("pop"); }
+      loop.fromTo(fig, { yPercent: -101 }, { yPercent: 0, duration: .65, ease: "power1.out" })
+        .call(() => fig.parentNode.classList.add("out"))
+        .addPause("+=0", () => {
+          me.waiting = true;
+          fetchPhoto(p).done.then(() => {
+            if (!alive || loop !== me) return;
+            me.waiting = false;
+            fig.classList.add("dev");
+            goOn();
+          });
+        })
+        .to({}, { duration: 1.15 })   // 顯影
+        .to(o, { off: (idx) * geo.slot, duration: .75, ease: "power2.inOut", onUpdate: applyOff });
       loop.timeScale(1 + boost);
-      if (viewing) loop.pause();
+      if (viewing || drag.on || resume) loop.pause();
     }
+    /* 沒有人在拖、沒有在看大圖，照片也抓好了，才繼續洗下一張 */
+    function goOn() { if (loop && alive && !loop.waiting && !viewing && !drag.on && !resume) loop.play(); }
     function eject(still) {
       const strip = $("pz-strip");
       if (!strip || !list.length || !geo) return null;
-      const p = list[idx % list.length];
+      const p = list[idx], k = idx;
       idx += 1;
-      const hang = h("div", { class: `pz-hang${still ? " out" : ""}`, style: `left:${o.off + geo.slotX - geo.W / 2}px;--sw:${(Math.random() * 2 - 1).toFixed(2)};--d:${(-Math.random() * 3).toFixed(2)}s` });
+      const hang = h("div", { class: `pz-hang${still ? " out" : ""}`, "data-k": k, style: `left:${k * geo.slot + geo.slotX - geo.W / 2}px;--sw:${(Math.random() * 2 - 1).toFixed(2)};--d:${(-Math.random() * 3).toFixed(2)}s` });
       const fig = h("figure", { class: `pz-photo${still ? " dev" : ""}`, tabindex: "0", role: "button", "aria-label": `看大圖：${p.caption || "照片"}` });
       if (p.year) fig.dataset.y = p.year;
-      const img = h("img", { alt: p.caption || "", decoding: "async" });
+      const img = fetchPhoto(p).img;
       fig.append(h("span", { class: "pz-img" }, img), h("figcaption", {}, `${p.year || ""}・${p.caption || ""}`));
       hang.append(fig);
       strip.append(hang);
-      loadPhoto(img, p);
-      const open = () => view(p, img);
+      const open = () => { if (!drag.moved) view(p, img); };
       fig.addEventListener("click", open);
       fig.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); open(); } });
       if (!still) Sfx.play("eject", 380);
@@ -2791,8 +2896,72 @@ window.Day = (() => {
     function applyOff() {
       const strip = $("pz-strip");
       if (!strip || !geo) return;
-      strip.style.transform = `translate3d(${-o.off}px, 0, 0)`;
-      for (const el of [...strip.children]) if (parseFloat(el.style.left) + geo.W - o.off < -80) el.remove();
+      strip.style.transform = `translate3d(${drag.x - o.off}px, 0, 0)`;
+      if (!drag.x) return;
+      // 往回看的時候，年份跟著畫面中間那張走
+      const mid = $("pz-scene").clientWidth / 2, Y = $("pz-year");
+      let best = null, bd = 1e9;
+      for (const el of strip.children) { const d = Math.abs(parseFloat(el.style.left) + geo.W / 2 + drag.x - o.off - mid); if (d < bd) { bd = d; best = el; } }
+      const y = best && best.firstChild.dataset.y;
+      if (Y && y) Y.textContent = y;
+    }
+    /* 前後拖拉：往右拉看前面的照片。拖的時候先停，放手一下子沒動，再回到最新的那張繼續洗 */
+    const maxBack = () => (geo ? Math.max(0, o.off - geo.slotX + geo.W / 2 + Math.min(60, geo.W * .25)) : 0);
+    const clampX = (x) => Math.max(0, Math.min(maxBack(), x));
+    function pull(dx) {
+      if (!alive || viewing || intro || !geo) return;
+      hold();
+      drag.x = clampX(drag.x + dx);
+      applyOff();
+      release();
+    }
+    function hold() {
+      gsap.killTweensOf(drag);
+      if (resume) { resume.kill(); resume = null; }
+      if (loop) loop.pause();
+    }
+    function release() {
+      if (resume) resume.kill();
+      resume = gsap.delayedCall(idx >= list.length && !loop ? 1e6 : 2.6, () => {
+        gsap.to(drag, { x: 0, duration: .8, ease: "power2.inOut", onUpdate: applyOff, onComplete: () => { resume = null; goOn(); } });
+      });
+    }
+    function bindDrag(sc) {
+      let d = null;
+      sc.addEventListener("pointerdown", (e) => {
+        drag.moved = false;
+        if (e.target.closest(".pz-view, button") || intro || !geo) return;
+        d = { id: e.pointerId, x: e.clientX, from: drag.x, lx: e.clientX, lt: performance.now(), v: 0 };
+      });
+      sc.addEventListener("pointermove", (e) => {
+        if (!d || e.pointerId !== d.id) return;
+        const dx = e.clientX - d.x;
+        if (!drag.on) {
+          if (Math.abs(dx) < 7) return;
+          drag.on = drag.moved = true;
+          hold();
+          try { sc.setPointerCapture(e.pointerId); } catch { /* 指標已經放開 */ }
+          sc.classList.add("grab");
+        }
+        const n = performance.now();
+        d.v = d.v * .6 + (e.clientX - d.lx) / Math.max(1, n - d.lt) * .4;
+        d.lx = e.clientX; d.lt = n;
+        drag.x = clampX(d.from + dx);
+        applyOff();
+      });
+      const up = (e) => {
+        if (!d || e.pointerId !== d.id) return;
+        const v = d.v;
+        d = null;
+        if (!drag.on) return;
+        drag.on = false;
+        sc.classList.remove("grab");
+        gsap.to(drag, { x: clampX(drag.x + v * 260), duration: .7, ease: "power3.out", onUpdate: applyOff });
+        release();
+      };
+      sc.addEventListener("pointerup", up);
+      sc.addEventListener("pointercancel", up);
+      sc.addEventListener("click", (e) => { if (drag.moved) { e.stopPropagation(); e.preventDefault(); drag.moved = false; } }, true);
     }
     /* 滾動、滑動：吐得更快，放手後慢慢回到原本的速度 */
     function push(a) {
@@ -2804,7 +2973,7 @@ window.Day = (() => {
       const dt = Math.min(.1, (dtMs || 16) / 1000);
       boost *= Math.exp(-dt * 1.1);
       if (boost < .02) boost = 0;
-      if (loop && !viewing) loop.timeScale(1 + boost + (auto ? 1.2 : 0));
+      if (loop && !viewing) loop.timeScale(1 + boost + (auto ? .25 : 0));
       const sp = $("pz-speed"), cam = $("pz-cam");
       if (sp) sp.textContent = boost > .3 ? `×${(1 + boost).toFixed(1)}` : "";
       if (cam) cam.classList.toggle("fast", boost > 1.5);
@@ -2826,7 +2995,7 @@ window.Day = (() => {
       if (!v || v.hidden) return;
       v.hidden = true;
       viewing = false;
-      if (loop) loop.resume();
+      goOn();
     }
     function key(e) {
       if (e.type !== "keydown") return;
@@ -2838,6 +3007,8 @@ window.Day = (() => {
       if (loop) { loop.kill(); loop = null; }
       if (intro) { intro.kill(); intro = null; }
       if (wait) { wait.kill(); wait = null; }
+      if (resume) { resume.kill(); resume = null; }
+      gsap.killTweensOf(drag);
       gsap.ticker.remove(tick);
       if (onResize) window.removeEventListener("resize", onResize);
       $("day-fx").querySelectorAll(".fx-flash").forEach((x) => x.remove());
@@ -2897,7 +3068,7 @@ window.Day = (() => {
     const ART = (p) => /813/.test(p) ? `<svg viewBox="0 0 120 120" aria-hidden="true"><rect x="30" y="14" width="60" height="96" rx="4" fill="#22324a"/><rect x="44" y="30" width="32" height="14" rx="2" fill="#fffdf6"/><text x="60" y="41" text-anchor="middle" font-size="11" font-weight="700" fill="#22324a" font-family="Bricolage Grotesque, sans-serif">813</text><circle cx="80" cy="66" r="4" fill="#f1ce59"/></svg>`
       : /車/.test(p) ? `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M24 70l12-22h46l14 22z" fill="#9fb7d9"/><path d="M14 70h92a6 6 0 0 1 6 6v14H8V76a6 6 0 0 1 6-6z" fill="#f4f1ea" stroke="#22324a" stroke-width="2"/><circle cx="34" cy="92" r="10" fill="#26242b"/><circle cx="86" cy="92" r="10" fill="#26242b"/></svg>`
       : `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M14 46 60 18l46 28z" fill="#ad4f36"/><rect x="20" y="46" width="80" height="64" fill="#efe2cf"/><rect x="32" y="60" width="16" height="18" fill="#3f4954"/><rect x="72" y="60" width="16" height="18" fill="#3f4954"/><rect x="52" y="78" width="16" height="32" fill="#6b4a2d"/><text x="60" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#fffdf6" font-family="Noto Sans TC, sans-serif">藝中</text></svg>`;
-    const later = (fn, ms) => { timers.push(setTimeout(fn, ms)); };
+    const later = (fn, ms) => { timers.push(setTimeout(fn, ms / PACE)); };
     const alive = () => !!document.querySelector(".sh-scene");
     function enter(opts = {}) {
       $("day-3d").style.opacity = "0";
@@ -2920,7 +3091,7 @@ window.Day = (() => {
             <p class="sh-from" id="sh-from">— ${(D.copy.ktv || {}).from || ""}</p>
           </div>
         </section>`;
-      hint("每抓到一次，老師口袋就掉出一段歌單");
+      hint("點影子，抓住老師");
       $("sh-shadow").addEventListener("click", (e) => { ripple(e.clientX, e.clientY); catchIt(false); });
       played = new Set();
       document.querySelectorAll(".sh-sbtn").forEach((b) => b.addEventListener("click", () => listen(+b.closest(".sh-song").dataset.i)));
@@ -2931,6 +3102,7 @@ window.Day = (() => {
         gsap.fromTo(".sh-book", { y: 40, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: .5, delay: wait + .25, ease: "back.out(1.6)" });
       }
       later(run, 600 + wait * 1000);
+      later(ready, 1500 + wait * 1000);
     }
     const stageW = () => ($("sh-stage") || {}).clientWidth || 600;
     function run() {
@@ -2955,7 +3127,7 @@ window.Day = (() => {
           .to(sh, { autoAlpha: 1, duration: .2, delay: caught.has(to) ? .4 : 1 });
       }
       clearTimeout(autoCatch);
-      if (auto) autoCatch = setTimeout(() => { if (!stopped && alive()) catchIt(true); }, 800);
+      if (auto) autoCatch = setTimeout(() => { if (!stopped && alive()) catchIt(true); }, 1400);
     }
     function nearest() {
       const sh = $("sh-shadow");
@@ -3121,7 +3293,6 @@ window.Day = (() => {
         </section>`;
       $("day-card").innerHTML = "";
       hint("點夜空放煙火");
-      $("day-next").hidden = true;
       $("en-again").addEventListener("click", () => go(0, { jump: true }));
       $("en-hooray").addEventListener("click", (e) => { burst(e.clientX, e.clientY - 40, 120); egg("confetti", "退休快樂", "謝謝您，這十年。", 4000); });
       document.querySelectorAll(".en-hobby").forEach((b) => b.addEventListener("click", (e) => {
@@ -3151,7 +3322,7 @@ window.Day = (() => {
         .to(".en-roll", { autoAlpha: 1, duration: .8 }, t0 + 2)
         .to(".en-acts", { autoAlpha: 1, duration: .6 }, t0 + 2.6)
         .call(roll, null, t0 + 2);
-      quietUntil = performance.now() / 1000 + t0;
+      quietUntil = performance.now() / 1000 + t0 / PACE;
     }
     function roll() {
       const box = $("en-roll-box"), inn = $("en-roll");
@@ -3209,7 +3380,6 @@ window.Day = (() => {
       timers = [];
       window.removeEventListener("resize", size);
       sparks = [];
-      $("day-next").hidden = false;
       busy = false;
     }
     return { enter, leave };
@@ -3298,13 +3468,17 @@ window.Day = (() => {
       h("h1", { class: "dp-t" }, "宜秀老師的政大十年"),
       h("p", { class: "dp-s" }, "陪老師過一天：從校門口到研究大樓 813"),
       btn,
-      h("p", { class: "dp-n" }, "大約 2 分鐘，有音樂，也可以自己逛"),
+      h("div", { class: "dp-opts", html: `${SEG}<button class="day-big" type="button" data-big aria-pressed="false">大字</button>` }),
+      h("p", { class: "dp-n" }, "有音樂。看夠了，點一下空白處就往下走"),
       h("a", { class: "dp-board", href: "#board" }, "直接看佈告欄"));
     $("day").append(el);
+    syncMode();
+    BigText.sync();
     setTimeout(() => VR.warm(), 500);
     btn.focus();
     btn.addEventListener("click", () => {
       started = true;
+      notReady(14000);
       $("day").classList.remove("posing");
       Music.start();
       gsap.to(el, { autoAlpha: 0, scale: 1.04, duration: .5, ease: "power2.in", onComplete: () => el.remove() });

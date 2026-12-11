@@ -888,7 +888,7 @@ window.Board = (() => {
       if (!W || !H || !window.d3 || `${W}x${H}` === size) return;
       const first = !size;
       size = `${W}x${H}`;
-      const small = W < 560, label = small ? 11 : 13.5;
+      const small = W < 560, label = (small ? 11 : 13.5) * (window.BigText && BigText.on() ? 1.2 : 1);
       const rk = Math.max(.5, Math.min(1.05, Math.sqrt(W * H) / 640));
       const L = netLayout(W, H, { pad: small ? [34, 14, 34, 30] : [58, 34, 58, 48], rk, dot: small ? 3.6 : 5, label });
       svg.replaceChildren();
