@@ -8,8 +8,14 @@ window.Day = (() => {
   const $ = (id) => document.getElementById(id);
   const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const touch = () => matchMedia("(pointer: coarse)").matches;
-  const PACE = .8;   // 動畫整體的速度：1 是原速，越小越慢
+  /* 播放速度：慢速／常速／快速，選擇記在這台裝置上。BASE 是「常速」的動畫速度，1 是原速，越小越慢 */
+  const BASE = .8, RATES = { slow: [.7, "慢速"], normal: [1, "常速"], fast: [1.4, "快速"] };
+  let rateKey = "normal";
+  try { const k = localStorage.getItem("day-rate"); if (RATES[k]) rateKey = k; } catch { /* 無痕 */ }
+  let rate = RATES[rateKey][0], PACE = BASE * rate;
   if (window.gsap) { gsap.ticker.lagSmoothing(80, 33); gsap.globalTimeline.timeScale(PACE); }
+  /* 一段字要停多久才讀得完（動畫時間的秒數，會再跟著播放速度變）。字越多停越久 */
+  const readFor = (text, max = 5) => Math.min(max, .9 + String(text || "").length * .1);
   let D = null;
   let ui = null;
   let active = false;
@@ -98,12 +104,43 @@ window.Day = (() => {
     if (auto) autoNext(3500); else clearTimeout(autoTimer);
   }
 
+  /* ---------- 播放速度 ---------- */
+  const SPD = `<div class="day-seg day-spd" role="group" aria-label="播放速度"><span class="spd-l">速度</span>${Object.keys(RATES).map((k) => `<button type="button" data-rate="${k}" aria-pressed="false">${RATES[k][1]}</button>`).join("")}</div>`;
+  const NEXT_RATE = { normal: "slow", slow: "fast", fast: "normal" };
+  function syncRate() {
+    document.querySelectorAll("#day [data-rate]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.rate === rateKey)));
+    const b = $("day-rate"), t = RATES[rateKey][1], nx = RATES[NEXT_RATE[rateKey]][1];
+    if (!b) return;
+    b.querySelector("span").textContent = t;
+    b.classList.toggle("on", rateKey !== "normal");
+    b.setAttribute("aria-label", `播放速度：${t}。按一下換成${nx}`);
+    b.title = `播放速度：${t}，按一下換成${nx}`;
+  }
+  function setRate(k) {
+    if (!RATES[k] || k === rateKey) return;
+    const old = rate;
+    rateKey = k;
+    rate = RATES[k][0];
+    PACE = BASE * rate;
+    gsap.globalTimeline.timeScale(PACE);
+    try { localStorage.setItem("day-rate", k); } catch { /* 無痕 */ }
+    syncRate();
+    if (autoTimer) { const left = Math.max(300, autoAt - performance.now()) * old / rate; runAuto(left); }   // 倒數到一半，剩下的時間跟著變
+    if (started) note({ slow: "<b>慢速</b>字會停久一點，慢慢看。", normal: "<b>常速</b>回到一般的速度。", fast: "<b>快速</b>動畫會快一點。" }[k], 2400);
+  }
+
   /* ---------- 點空白處繼續 ---------- */
   const NOT_BLANK = "a, button, input, select, textarea, label, [role=button], [role=dialog], .day-top, .day-note, .day-poster, .punch, .cal-pop, .mt-read, .pz-view, .kg-screen, .kg-panel, .sh-book, .sh-quote, .en-scene";
   let readyTimer = 0;
   /* 這一段的開場演完了，可以往下走 */
-  function ready() { clearTimeout(readyTimer); $("day").classList.add("can-go"); }
-  function notReady(ms) { $("day").classList.remove("can-go"); clearTimeout(readyTimer); if (started) readyTimer = setTimeout(ready, ms); }
+  function ready() {
+    clearTimeout(readyTimer);
+    $("day").classList.add("can-go");
+    // 「上一站」第一次出現時探出頭一下，讓人知道這裡可以回去（等這一段演完，才不會疊到大數字）
+    const pb = $("day-prev");
+    if (!prevPeeked && pb && !pb.hidden && !auto && !reducedMotion()) { prevPeeked = true; pb.classList.add("peek"); setTimeout(() => pb.classList.remove("peek"), 2600); }
+  }
+  function notReady(ms) { $("day").classList.remove("can-go"); clearTimeout(readyTimer); if (started) readyTimer = setTimeout(ready, ms / rate); }
   function bindBlank(root) {
     let down = null;
     root.addEventListener("pointerdown", (e) => { down = { x: e.clientX, y: e.clientY }; }, true);
@@ -151,6 +188,7 @@ window.Day = (() => {
         <ol class="day-plan" id="day-plan" aria-label="今天的行程"></ol>
         <div class="day-progress" aria-hidden="true"><i id="day-progress"></i></div>
         <button class="day-sound" id="day-music" type="button" aria-pressed="false" aria-label="開啟聲音"></button>
+        <button class="day-rate" id="day-rate" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.2 17a8.5 8.5 0 1 1 15.6 0M12 14l4-5"/></svg><span></span></button>
         <button class="day-big" type="button" data-big aria-pressed="false">大字</button>
         ${SEG}
         <span class="day-eggs" id="day-eggs" aria-live="polite"></span>
@@ -176,7 +214,10 @@ window.Day = (() => {
     $("day-prev").addEventListener("click", () => prev());
     $("day-music").addEventListener("click", () => Music.toggle());
     root.addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (b) setMode(b.dataset.m === "auto"); });
+    root.addEventListener("click", (e) => { const b = e.target.closest("[data-rate]"); if (b) setRate(b.dataset.rate); });
+    $("day-rate").addEventListener("click", () => setRate(NEXT_RATE[rateKey]));
     syncMode();
+    syncRate();
     BigText.sync();
     bindBlank(root);
     // 有人在動手玩，就晚一點再換下一段
@@ -194,8 +235,6 @@ window.Day = (() => {
       if (ps) {
         $("day-prev-l").textContent = `上一站・${ps.time} ${ps.label}`;
         pb.setAttribute("aria-label", `回上一站：${ps.time} ${ps.label}`);
-        // 第一次出現時探出頭一下，讓人知道這裡可以回去
-        if (!prevPeeked && !reducedMotion()) { prevPeeked = true; pb.classList.add("peek"); setTimeout(() => pb.classList.remove("peek"), 2200); }
       }
     }
     const pg = $("day-progress");
@@ -256,7 +295,7 @@ window.Day = (() => {
         el.style.pointerEvents = "none";
         punchTL = null;
         if (reveal) reveal();
-      }, null, o.word ? 1.7 : 2.05);
+      }, null, o.word ? 2.1 : 2.55);
     el.addEventListener("pointerdown", () => tl.timeScale(2.5));   // 點一下快轉
   }
   /* 用大數字換到下一段 */
@@ -273,7 +312,7 @@ window.Day = (() => {
     $("day").classList.add("noting");
     gsap.fromTo(el, { autoAlpha: 0, y: -14, scale: .96 }, { autoAlpha: 1, y: 0, scale: 1, duration: .35, ease: "back.out(2)" });
     clearTimeout(note.t);
-    note.t = setTimeout(() => gsap.to(el, { autoAlpha: 0, duration: .25, onComplete: clearNote }), ms);
+    note.t = setTimeout(() => gsap.to(el, { autoAlpha: 0, duration: .25, onComplete: clearNote }), Math.max(ms, 1400 + el.textContent.length * 130) / rate);
   }
 
   function clearNote() {
@@ -308,13 +347,16 @@ window.Day = (() => {
   /* ---------- 自動播放：每一段播完，等一下就換下一段 ---------- */
   let auto = false;   // 預設自己逛
   try { auto = localStorage.getItem("day-mode") === "auto"; } catch { /* 無痕 */ }
-  let autoTimer = 0, autoMs = 0;
+  let autoTimer = 0, autoMs = 0, autoAt = 0;
   function autoNext(ms) {
-    if (ms > 400) ms *= 1.3;
+    autoMs = ms;
+    runAuto((ms > 400 ? ms * 1.4 : ms) / rate);
+  }
+  function runAuto(ms) {
     clearTimeout(autoTimer);
     autoTimer = 0;
-    autoMs = ms;
     if (!auto || current >= SCENES.length - 1) return;
+    autoAt = performance.now() + ms;
     autoTimer = setTimeout(() => {
       autoTimer = 0;
       if (!active) return;
@@ -399,6 +441,7 @@ window.Day = (() => {
     const me = { x: -2.35, z: 1.6, vx: 0, vz: 0, y: 0, vy: 0, face: Math.PI / 2, target: null, arrive: null, speed: 0, air: false };
     const cam = { az: .62, pol: 1.0, dist: 12, tx: 0, ty: .6, tz: -.2, px: 0, py: 0 };
     let slow = .016, slowN = 0, quality = 1, tickN = 0;
+    let imacG = null, chairRest = null;
     let floorMesh, planeMesh, stack, topSheet, hovered = null, labelsBuilt = false, intro = null, chase = null, outsideWorld = null;
     let keyLight, hemiLight, fillLight, roomLamp, winView, officeChair, cupsGroup, doorG, calG, mailG, peachG, setClock = () => {}, mode = "morning";
 
@@ -482,32 +525,45 @@ window.Day = (() => {
       // 底座：像一個放在桌上的立體模型
       rb(room, 6.5, .5, 5.7, COL.plinth, 0, -.32, 0, .12);
       rb(room, 6.62, .08, 5.82, COL.plinth2, 0, -.6, 0, .04);
-      // 木地板
+      // 地板：灰米色的塑膠地磚，帶一點石紋（照 813 實景）
       const floorTex = tex(512, 512, (ctx, w, hh) => {
-        ctx.fillStyle = "#c9996a"; ctx.fillRect(0, 0, w, hh);
-        for (let i = 0; i < 8; i++) {
-          ctx.fillStyle = i % 2 ? "#c48f5e" : "#d0a274"; ctx.fillRect(0, i * 64, w, 62);
-          ctx.fillStyle = "rgba(90,50,20,.22)"; ctx.fillRect(0, i * 64 + 62, w, 2);
-          ctx.fillRect(((i * 197) % 400) + 40, i * 64, 2, 62);
-        }
+        let sd = 11;
+        const r = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647; };
+        for (let i = 0; i < 4; i++) { ctx.fillStyle = ["#b9ad9c", "#b2a695", "#b5a998", "#b8ac9b"][i]; ctx.fillRect((i % 2) * 256, (i >> 1) * 256, 256, 256); }
+        for (let i = 0; i < 460; i++) { ctx.fillStyle = r() > .5 ? "rgba(245,236,222,.2)" : "rgba(96,82,68,.13)"; ctx.beginPath(); ctx.ellipse(r() * w, r() * hh, 3 + r() * 17, 1 + r() * 4, r() * 3.1, 0, Math.PI * 2); ctx.fill(); }
+        ctx.strokeStyle = "rgba(84,72,60,.5)"; ctx.lineWidth = 3;
+        for (const k of [0, 256, 512]) { ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(k, hh); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, k); ctx.lineTo(w, k); ctx.stroke(); }
       });
       floorTex.wrapS = floorTex.wrapT = T.RepeatWrapping;
-      floorTex.repeat.set(2.5, 2.5);
-      floorMesh = put(room, rboxGeo(6.1, .12, 5.3, .04), new T.MeshStandardMaterial({ map: floorTex, roughness: .6 }), 0, -.06, 0, false);
-      // 牆（後牆有窗洞，不擋陽光）
-      const wallM = mat(COL.wall);
-      const backPieces = [[-3.05, .6, -1.6, 2.8], [1.98, 3.05, -1.6, 2.8], [.6, 1.98, -1.6, .95], [.6, 1.98, 2.05, 2.8]];
+      floorTex.repeat.set(.82, .82);   // 圓角方塊的貼圖座標就是實際尺寸，一格地磚約 .6
+      floorMesh = put(room, rboxGeo(6.1, .12, 5.3, .04), new T.MeshStandardMaterial({ map: floorTex, roughness: .7 }), 0, -.06, 0, false);
+      // 牆：奶油色的板子，一片一片有接縫；踢腳板是黑的（後牆有窗洞，不擋陽光）
+      const wallM = mat(0xefe4c9);
+      const backPieces = [[-3.05, .6, -1.6, 2.8], [1.98, 3.05, -1.6, 2.8], [.6, 1.98, -1.6, .95], [.6, 1.98, 2.5, 2.8]];
       for (const [x1, x2, y1, y2] of backPieces) {
         const yy1 = Math.max(0, y1);
         const m = put(room, rboxGeo(x2 - x1, y2 - yy1, .14, .03), wallM, (x1 + x2) / 2, (yy1 + y2) / 2, -2.67, false);
         m.receiveShadow = true;
       }
-      put(room, rboxGeo(.14, 2.8, 5.3, .03), mat(COL.wall2), -3.12, 1.4, 0, true);
-      rb(room, 6.1, .12, .05, COL.woodD, 0, .06, -2.58, .02);
-      rb(room, .05, .12, 5.2, COL.woodD, -3.03, .06, 0, .02);
-      // 窗框＋窗外的早晨（研究大樓）
-      for (const [w, hh, x, y] of [[1.46, .07, 1.29, .95], [1.46, .07, 1.29, 2.05], [.07, 1.14, .6, 1.5], [.07, 1.14, 1.98, 1.5], [.04, 1.1, 1.29, 1.5]]) rb(room, w, hh, .16, COL.white, x, y, -2.66, .02);
+      put(room, rboxGeo(.14, 2.8, 5.3, .03), mat(0xe8dbbd), -3.12, 1.4, 0, true);
+      for (const x of [-2.05, -1.0, .05]) rb(room, .014, 2.7, .012, 0xcdbf9f, x, 1.42, -2.597, .003);
+      for (const z of [-1.9, -.95, 0, .98]) rb(room, .012, 2.7, .014, 0xcdbf9f, -3.047, 1.42, z, .003);
+      rb(room, 6.1, .12, .05, 0x2f2d30, 0, .06, -2.58, .02);
+      rb(room, .05, .12, 3.6, 0x2f2d30, -3.03, .06, -.8, .02);
+      // 窗框：左窄右寬兩片，紙飛機從右邊那片飛進來
+      for (const [w, hh, x, y] of [[1.46, .07, 1.29, .95], [1.46, .07, 1.29, 2.5], [.07, 1.6, .6, 1.725], [.07, 1.6, 1.98, 1.725], [.04, 1.55, .93, 1.725]]) rb(room, w, hh, .16, COL.white, x, y, -2.66, .02);
       rb(room, 1.6, .06, .3, COL.white, 1.29, .92, -2.55, .02);
+      // 綠色百葉窗，拉到一半
+      const slats = new T.InstancedMesh(new T.BoxGeometry(1.34, .006, .052), mat(0x7fa9a0), 17), sm4 = new T.Matrix4(), sq = new T.Quaternion().setFromEuler(new T.Euler(.62, 0, 0));
+      for (let i = 0; i < 17; i++) slats.setMatrixAt(i, sm4.compose(new T.Vector3(1.29, 2.42 - i * .04, -2.545), sq, new T.Vector3(1, 1, 1)));
+      room.add(slats);
+      rb(room, 1.4, .06, .07, 0x6d968e, 1.29, 2.46, -2.545, .015);
+      rb(room, 1.36, .03, .05, 0x6d968e, 1.29, 1.745, -2.545, .01);
+      for (const x of [.85, 1.73]) rb(room, .006, .7, .006, 0xdfe6df, x, 2.1, -2.51, .001);
+      rb(room, .008, .95, .008, 0xe9e4d6, 1.9, 1.95, -2.5, .002);
+      // 窗台上的陶盆
+      cy(room, .075, .055, .08, 0x6e4a3a, 1.66, .99, -2.52, 20);
+      cy(room, .07, .05, .075, 0x8a6b4d, 1.86, .988, -2.5, 20);
       // 窗外：遠方的天空與政大校園
       const outside = new T.Group();
       outside.position.set(0, 0, -2.7);
@@ -528,18 +584,18 @@ window.Day = (() => {
       face(outside, 14, 7, sky, 1.2, 2.2, -3.4);
       outside.visible = false;          // 平常只從窗戶看得到風景；紙飛機飛出去時才打開整個校園
       outsideWorld = outside;
-      const view = tex(512, 400, (ctx, w, hh) => {
+      const view = tex(512, 560, (ctx, w, hh) => {
         const g = ctx.createLinearGradient(0, 0, 0, hh);
         g.addColorStop(0, "#9fc4e8"); g.addColorStop(.75, "#f6dcc3"); g.addColorStop(1, "#f3e6d4");
         ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh);
-        ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.beginPath(); ctx.ellipse(120, 70, 70, 18, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = "#e8dccb"; ctx.fillRect(250, 120, 190, 280);
+        ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.beginPath(); ctx.ellipse(110, 330, 70, 16, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#e8dccb"; ctx.fillRect(280, 300, 180, 260);
         ctx.fillStyle = "#c98f6c";
-        for (let r = 0; r < 8; r++) for (let c = 0; c < 5; c++) ctx.fillRect(266 + c * 34, 138 + r * 32, 18, 16);
+        for (let r = 0; r < 8; r++) for (let c = 0; c < 5; c++) ctx.fillRect(294 + c * 33, 316 + r * 30, 18, 15);
         ctx.fillStyle = "#8aa57c";
-        for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(20 + i * 90, 400, 52, Math.PI, 0); ctx.fill(); }
+        for (let i = 0; i < 6; i++) { ctx.beginPath(); ctx.arc(20 + i * 90, 560, 52, Math.PI, 0); ctx.fill(); }
       });
-      winView = face(room, 1.42, 1.12, view, 1.29, 1.5, -2.74);
+      winView = face(room, 1.42, 1.6, view, 1.29, 1.725, -2.74);
       roomLamp = new T.PointLight(0xffd39a, 0, 9, 1.4);   // 天黑之後房間裡的暖燈
       roomLamp.position.set(-.2, 2.3, -.4);
       room.add(roomLamp);
@@ -552,22 +608,47 @@ window.Day = (() => {
         for (let i = 0; i < 2; i++) rb(outside, .5, .5, .5, COL.sage, x - w / 2 - .4 + i * (w + .8), -.45, z + w / 2, .2);
       }
 
-      // 地毯
-      cy(room, 1.6, 1.6, .02, COL.sage, .1, .01, .25, 48);
-      cy(room, 1.3, 1.3, .021, 0xbfcdb2, .1, .012, .25, 48);
-      // 書桌
-      const desk = new T.Group();
-      rb(desk, 2.3, .07, .86, COL.woodL, .5, .76, -2.12, .03);
-      for (const [x, z] of [[-.58, -1.75], [1.58, -1.75], [1.58, -2.48]]) rb(desk, .07, .73, .07, COL.woodD, x, .365, z, .02);
-      rb(desk, .55, .7, .8, COL.wall2, -.35, .36, -2.12, .05);
-      rb(desk, .45, .04, .03, COL.woodD, -.35, .5, -1.71, .01);
-      rb(desk, .45, .04, .03, COL.woodD, -.35, .25, -1.71, .01);
-      // L 的另一段：從主桌右端往前接出來，中間隔著老師和來談的人
-      rb(desk, .62, .07, 1.2, COL.woodL, 1.52, .76, -1.12, .03);
-      for (const [x, z] of [[1.27, -.56], [1.79, -.56]]) rb(desk, .07, .73, .07, COL.woodD, x, .365, z, .02);
+      // 辦公椅底下的透明墊
+      const matt = rb(room, 1.7, .008, 1.35, 0xb4ab9d, .72, .006, -1.15, .003, { transparent: true, opacity: .45 });
+      matt.castShadow = false;
+      // 書桌：白色桌面，左邊是五層的白色抽屜櫃
+      const W1 = 0xf3f0e8, W2 = 0xe3dfd4, desk = new T.Group();
+      rb(desk, 2.3, .06, .86, W1, .5, .765, -2.12, .02);
+      for (const [x, z] of [[1.58, -1.75], [1.58, -2.48]]) rb(desk, .06, .74, .06, W2, x, .37, z, .02);
+      rb(desk, .46, .72, .74, W2, -.38, .37, -2.12, .02);
+      for (let i = 0; i < 5; i++) { rb(desk, .42, .122, .02, W1, -.38, .09 + i * .138, -1.745, .008); rb(desk, .1, .012, .012, 0xb9b4a8, -.38, .135 + i * .138, -1.732, .003); }
+      // L 的另一段：放 iMac 的白桌子，中間隔著老師和來談的人
+      rb(desk, .72, .06, 1.3, W1, 1.52, .765, -1.07, .02);
+      for (const [x, z] of [[1.22, -.48], [1.82, -.48]]) rb(desk, .06, .74, .06, W2, x, .37, z, .02);
       room.add(desk);
       colliders.push([-.75, -2.7, 1.7, -1.62]);
-      colliders.push([1.18, -1.75, 1.88, -.48]);
+      colliders.push([1.14, -1.75, 1.9, -.4]);
+      // iMac：螢幕對著老師，來談的人看到的是銀色的背面
+      const imac = imacG = new T.Group();
+      imac.position.set(1.52, .795, -1.22);
+      imac.rotation.y = -Math.PI / 2;
+      rb(imac, .7, .46, .028, 0xc3c7cc, 0, .37, 0, .012, { metalness: .5, roughness: .35 });
+      rb(imac, .67, .35, .006, 0x16171b, 0, .415, .016, .004);
+      const arm2 = rb(imac, .15, .3, .014, 0xb4b8bd, 0, .14, -.075, .005, { metalness: .5, roughness: .35 });
+      arm2.rotation.x = .32;
+      rb(imac, .2, .012, .19, 0xbfc3c8, 0, .006, -.04, .005, { metalness: .5, roughness: .35 });
+      room.add(imac);
+      rb(room, .1, .014, .34, 0xf4f2ec, 1.27, .802, -1.2, .006);       // 鍵盤
+      cy(room, .04, .045, .03, 0xf4f2ec, 1.28, .81, -.93, 20);          // 軌跡球
+      put(room, new T.SphereGeometry(.018, 12, 8), mat(0x3f6ea8), 1.28, .828, -.93);
+      // 印表機
+      rb(room, .36, .58, .42, 0xa9abad, -.84, .29, -2.34, .02);
+      for (const y of [.2, .4]) rb(room, .3, .008, .01, 0x85888b, -.84, y, -2.125, .003);
+      rb(room, .38, .17, .4, 0x8e9194, -.84, .67, -2.35, .03);
+      rb(room, .36, .05, .36, 0x4d5054, -.84, .775, -2.36, .02);
+      rb(room, .24, .012, .14, 0xf7f4ec, -.84, .7, -2.12, .003);
+      // 桌上的筆筒、文件和淡藍色的書；桌下的黑色垃圾桶
+      cy(room, .035, .032, .09, 0x3a3f46, -.37, .845, -2.44, 16);
+      for (const [dx, dz, c, rz] of [[-.01, .01, 0x2f5fb0, .12], [.012, -.008, 0xc9462f, -.14], [0, .014, 0x26282c, .04]]) rb(room, .009, .15, .009, c, -.37 + dx, .92, -2.44 + dz, .003).rotation.z = rz;
+      for (const [x, z, ry] of [[1.42, -.62, .1], [1.44, -.6, -.12]]) rb(room, .21, .003, .3, 0xfffdf8, x, .797 + (ry > 0 ? 0 : .003), z, .001).rotation.y = ry;
+      rb(room, .16, .028, .22, 0xa9d3dc, 1.72, .81, -.5, .005).rotation.y = -.2;
+      rb(room, .1, .004, .05, 0xf6efe0, 1.72, .827, -.52, .001).rotation.y = -.2;
+      cy(room, .12, .09, .27, 0x2b2c30, .0, .135, -1.92, 20);
       // 很像真的筆電（09:00 老師會打開它，點它就鑽進去）
       laptopReal = buildRealLaptop();
       laptopReal.g.position.set(.75, .8, -2.12);
@@ -600,11 +681,11 @@ window.Day = (() => {
       // 茶與咖啡
       const cups = new T.Group();
       cupsGroup = cups;
-      cups.position.set(1.42, .8, -1.5);
-      cy(cups, .085, .07, .17, COL.clay, 0, .085, 0, 24);
-      cy(cups, .075, .075, .005, 0x6b4a2d, 0, .165, 0, 24);
-      cy(cups, .09, .09, .15, COL.navy, .22, .075, -.18, 24);
-      cy(cups, .08, .08, .005, 0x4a2f1c, .22, .148, -.18, 24);
+      cups.position.set(.27, .8, -2.42);
+      cy(cups, .08, .07, .15, 0xf6f3ec, 0, .075, 0, 24);
+      cy(cups, .07, .07, .005, 0x6b4a2d, 0, .148, 0, 24);
+      cy(cups, .07, .06, .12, COL.clay, -.2, .06, 0, 24);
+      cy(cups, .06, .06, .005, 0x8a5a36, -.2, .118, 0, 24);
       const steam = [];
       for (let i = 0; i < 3; i++) {
         const p = new T.Mesh(new T.SphereGeometry(.03, 10, 8), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .5 }));
@@ -613,16 +694,22 @@ window.Day = (() => {
       }
       cups.userData.steam = steam;
       room.add(hotspot(cups, { label: "茶與咖啡", stand: [1.3, -1.35], act: cupsAct }));
-      // 桌燈（晚上會用到）
+      // 大白板下面的白色長桌：檯燈（白色燈罩、木頭關節）和奶油色的電話
+      rb(room, 1.88, .05, .56, W1, -2.0, .745, -2.3, .02);
+      for (const [x, z] of [[-2.86, -2.08], [-1.12, -2.08], [-1.12, -2.52]]) rb(room, .05, .72, .05, W2, x, .36, z, .015);
+      colliders.push([-3, -2.7, -1.04, -2.0]);
       const lamp = new T.Group();
-      lamp.position.set(-.45, .8, -2.35);
-      cy(lamp, .12, .14, .04, COL.navy, 0, .02, 0);
-      const arm = rb(lamp, .03, .55, .03, COL.navy, 0, .3, 0, .01);
-      arm.rotation.z = .25;
-      const head = cy(lamp, .06, .14, .14, COL.mustard, .12, .58, .05, 24);
-      head.rotation.z = -.9;
+      lamp.position.set(-1.55, .77, -2.42);
+      cy(lamp, .1, .11, .025, 0xf4f1ea, 0, .012, 0);
+      rb(lamp, .022, .5, .022, 0xf4f1ea, 0, .26, 0, .008);
+      const arm = rb(lamp, .022, .3, .022, 0xf4f1ea, -.1, .58, 0, .008);
+      arm.rotation.z = 1.0;
+      cy(lamp, .032, .032, .06, 0xc08a55, -.22, .66, 0, 16);
+      cy(lamp, .055, .085, .13, 0xf7f4ee, -.22, .57, 0, 24);
       room.add(lamp);
-      // 時鐘：早上 8 點，開會時換成下午 2 點
+      rb(room, .2, .05, .17, 0xe9dcb8, -1.2, .795, -2.26, .02).rotation.y = -.25;
+      rb(room, .2, .04, .05, 0xe2d3aa, -1.2, .835, -2.29, .018).rotation.y = -.25;
+      // 時鐘：白底黑字，掛在玻璃白板上面
       const clockCanvas = document.createElement("canvas");
       clockCanvas.width = clockCanvas.height = 256;
       const clockTex = new T.CanvasTexture(clockCanvas);
@@ -630,21 +717,22 @@ window.Day = (() => {
       setClock = (hr, mn) => {
         const ctx = clockCanvas.getContext("2d");
         ctx.clearRect(0, 0, 256, 256);
-        ctx.fillStyle = "#fffdf6"; ctx.beginPath(); ctx.arc(128, 128, 120, 0, Math.PI * 2); ctx.fill();
-        ctx.strokeStyle = "#22324a"; ctx.lineWidth = 12; ctx.stroke();
-        ctx.fillStyle = "#22324a";
-        for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; ctx.fillRect(128 + Math.sin(a) * 96 - 4, 128 - Math.cos(a) * 96 - 4, 8, 8); }
+        ctx.fillStyle = "#fffefa"; ctx.beginPath(); ctx.arc(128, 128, 120, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#b9bcbd"; ctx.lineWidth = 12; ctx.stroke();
+        ctx.fillStyle = "#26282c"; ctx.font = `700 34px "Bricolage Grotesque", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        for (let i = 1; i <= 12; i++) { const a = i / 12 * Math.PI * 2; ctx.fillText(String(i), 128 + Math.sin(a) * 88, 130 - Math.cos(a) * 88); }
         const hand = (a, len, wd, c) => { ctx.strokeStyle = c; ctx.lineWidth = wd; ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(128, 128); ctx.lineTo(128 + Math.sin(a) * len, 128 - Math.cos(a) * len); ctx.stroke(); };
-        hand((((hr % 12) + mn / 60) / 12) * Math.PI * 2, 58, 12, "#22324a");
-        hand((mn / 60) * Math.PI * 2, 86, 8, "#ad4f36");
+        hand((((hr % 12) + mn / 60) / 12) * Math.PI * 2, 46, 12, "#26282c");
+        hand((mn / 60) * Math.PI * 2, 68, 8, "#26282c");
         clockTex.needsUpdate = true;
       };
       setClock(8, 0);
       const clockG = new T.Group();
-      clockG.position.set(-.5, 2.25, -2.58);
-      cy(clockG, .27, .27, .05, COL.navy, 0, 0, 0, 32).rotation.x = Math.PI / 2;
+      clockG.position.set(-3.02, 2.4, -.72);
+      clockG.rotation.y = Math.PI / 2;
+      cy(clockG, .25, .25, .05, 0xc2c5c6, 0, 0, 0, 32).rotation.x = Math.PI / 2;
       face(clockG, .48, .48, clockTex, 0, 0, .03).material.transparent = true;
-      room.add(hotspot(clockG, { label: "時鐘", stand: [-.5, -1.55], act: clockAct }));
+      room.add(hotspot(clockG, { label: "時鐘", stand: [-2.2, -.7], act: clockAct }));
       // 行事曆：09:00 老師進門先看一眼
       const cal = new T.Group();
       cal.position.set(-3.03, 1.5, .62);
@@ -663,68 +751,163 @@ window.Day = (() => {
       for (const x of [-.18, .18]) cy(cal, .015, .015, .06, COL.steel, x, .37, .02, 8);
       room.add(hotspot(cal, { label: "行事曆", stand: [-2.35, .62], act: () => calendarShow(false) }));
       calG = cal;
-      // 白板：今天的行程
+      // 左牆的薄荷綠玻璃白板：橘色筆寫今天的行程，邊邊是學生留的話
+      const OFC = (D.copy && D.copy.office) || {};   // 白板上的字放在加密的資料裡，不寫在程式碼
       const board = new T.Group();
-      board.position.set(-3.03, 1.55, -.75);
+      board.position.set(-3.03, 1.55, -.8);
       board.rotation.y = Math.PI / 2;
-      rb(board, 2.0, 1.25, .06, COL.white, 0, 0, 0, .03);
-      const planTex = tex(1000, 620, (ctx, w, hh) => {
-        ctx.fillStyle = "#fffdf6"; ctx.fillRect(0, 0, w, hh);
-        ctx.fillStyle = "#ad4f36"; ctx.font = `700 64px "LXGW WenKai TC", serif`; ctx.fillText("今天的行程", 50, 90);
-        ctx.font = `700 40px "LXGW WenKai TC", serif`;
-        SCENES.slice(1).forEach((s, i) => {
-          const y = 170 + i * 72;
-          ctx.fillStyle = "#325bcc"; ctx.fillText(s.time, 60, y);
-          ctx.fillStyle = "#303c33"; ctx.fillText(s.label, 230, y);
-          ctx.font = `700 40px "LXGW WenKai TC", serif`;
-        });
+      rb(board, 2.1, 1.12, .03, 0xcfe3da, 0, 0, 0, .012, { roughness: .25 });
+      const planTex = tex(1100, 580, (ctx, w, hh) => {
+        const g = ctx.createLinearGradient(0, 0, w, hh);
+        g.addColorStop(0, "#e2f0ea"); g.addColorStop(.5, "#d7e9e1"); g.addColorStop(1, "#cde2d8");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh);
+        ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.beginPath(); ctx.moveTo(620, 0); ctx.lineTo(760, 0); ctx.lineTo(520, hh); ctx.lineTo(380, hh); ctx.fill();
+        ctx.fillStyle = "#d4622c"; ctx.font = `700 52px "LXGW WenKai TC", serif`; ctx.fillText("今天的行程", 400, 82);
+        ctx.strokeStyle = "#d4622c"; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(398, 98); ctx.quadraticCurveTo(520, 106, 664, 96); ctx.stroke();
+        ctx.font = `700 38px "LXGW WenKai TC", serif`;
+        SCENES.slice(1).forEach((x, i) => { const y = 160 + i * 58; ctx.fillText(x.time, 400, y); ctx.fillText(x.label, 540, y); });
+        // 學生直著寫的話
+        const col = (str, x, y, c, size = 27) => { ctx.fillStyle = c; ctx.font = `700 ${size}px "LXGW WenKai TC", serif`; [...str].forEach((ch, i) => ctx.fillText(ch, x, y + i * (size + 3))); };
+        const PEN = { blue: "#2f6fb0", ink: "#2b2d33", red: "#d4512f" };
+        (OFC.glass || []).forEach(([str, c], i) => col(str, 58 + i * 58, 74, PEN[c] || PEN.ink, 24));
+        ctx.fillStyle = PEN.ink; ctx.font = `700 28px "LXGW WenKai TC", serif`; (OFC.glass_last || "").match(/.{1,5}/gu)?.forEach((str, i) => ctx.fillText(str, 48, 426 + i * 36));
+        ctx.fillStyle = "#4b5056"; for (const [x, y] of [[22, 22], [w - 22, 22], [22, hh - 22], [w - 22, hh - 22]]) { ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill(); }
       });
-      face(board, 1.92, 1.17, planTex, 0, 0, .035);
-      rb(board, 1.0, .05, .1, COL.steel, 0, -.66, .05, .02);
-      room.add(hotspot(board, { label: "今天的行程", stand: [-2.35, -.75], act: () => { const Q = (D.copy.eggs || {}).question; if (Q) egg("question", "白板角落的問題", Q); } }));
-      // 書架：大家的論文
-      const shelf = new T.Group();
-      shelf.position.set(-2.45, 0, -2.3);
-      rb(shelf, 1.0, 1.9, .05, COL.woodD, 0, .95, -.2, .02);
-      for (const x of [-.48, .48]) rb(shelf, .05, 1.9, .42, COL.woodD, x, .95, 0, .02);
-      const colors = [COL.clay, COL.navy, COL.mustard, COL.sage, COL.blue, 0xe9c0aa, COL.white, COL.sageD];
+      face(board, 2.08, 1.1, planTex, 0, 0, .018);
+      rb(board, 1.3, .03, .08, 0xb8bcbe, 0, -.58, .04, .01);
+      rb(board, .16, .05, .06, 0x8b8f92, -.52, -.545, .05, .015);
+      for (const [x, c] of [[-.2, 0xe06a2b], [.12, 0x2f5fb0], [.3, 0x2f8a5a]]) rb(board, .13, .018, .018, c, x, -.555, .05, .006);
+      room.add(hotspot(board, { label: "玻璃白板", stand: [-2.2, -.75], text: OFC.glass_note || "" }));
+      // 電燈開關
+      rb(room, .02, .075, .12, 0xc9a262, -3.04, 1.2, 1.02, .006);
+
+      // 玻璃白板下面的三個白色矮架：學生的碩士論文、期刊
+      const cart = new T.Group();
+      const books3 = [];
+      let sd2 = 7;
+      const rn = () => { sd2 = (sd2 * 16807) % 2147483647; return sd2 / 2147483647; };
+      const SP = [[0x3c5a46, 0x8a4a6a, 0xe8e0d0, 0x2f3f66, 0xd8d2c4, 0x5a5560], [0xe9e6dd, 0xdedacf, 0xd2cec4, 0xe3dfd5], [0x1f2126, 0x24385e, 0x1c2a4a, 0x8d2230, 0xe6ddc6, 0xb8cbd6, 0xd9d0b4, 0x2a2d34]];
+      for (let k = 0; k < 3; k++) {
+        const z0 = -1.6 + k * .7;
+        for (const y of [.1, .42, .72]) rb(cart, .32, .02, .66, W1, -2.84, y, z0, .006);
+        for (const x of [-2.99, -2.69]) for (const z of [-.32, .32]) rb(cart, .024, .92, .024, W1, x, .46, z0 + z, .008);
+        for (const x of [-2.69]) rb(cart, .02, .02, .66, W1, x, .9, z0, .006);
+        let z = z0 - .29;
+        while (z < z0 + .27) {
+          const th = .022 + rn() * .02, bh = .25 + rn() * .05;
+          const b = rb(cart, .2, bh, th, SP[k][Math.floor(rn() * SP[k].length)], -2.84, .735 + bh / 2, z + th / 2, .005);
+          b.userData.y = b.position.y;
+          books3.push(b);
+          z += th + .004;
+        }
+        rb(cart, .24, .13, .4, k === 1 ? 0x33363b : 0x23252a, -2.85, .5, z0 - .08, .02);
+        rb(cart, .24, .05 + k * .02, .46, 0xf3efe6, -2.84, .15 + k * .01, z0 + .02, .008);
+      }
+      rb(cart, .22, .02, .3, 0xe9a7a4, -2.84, 1.045, -.24, .004).rotation.y = .06;   // 躺在最上面的粉紅色論文
+      rb(cart, .22, .018, .3, 0x24385e, -2.84, 1.026, -.23, .004).rotation.y = -.05;
+      cart.userData.books = books3;
+      room.add(hotspot(cart, { label: "學生的論文", stand: [-2.2, -.9], act: cartAct }));
+      colliders.push([-3.05, -2.0, -2.62, .2]);
+
+      // 後牆的大白板：紅筆畫的實驗設計，右邊一排磁鐵
+      const wb = new T.Group();
+      wb.position.set(-2.0, 1.66, -2.58);
+      rb(wb, 1.96, 1.2, .04, 0xc9cccd, 0, 0, 0, .015);
+      const OW = OFC.white || {};
+      const wbTex = tex(1160, 700, (ctx, w, hh) => {
+        const g = ctx.createLinearGradient(0, 0, w, hh);
+        g.addColorStop(0, "#fbfbf9"); g.addColorStop(1, "#eceeee");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, hh);
+        ctx.strokeStyle = ctx.fillStyle = "#c8323c"; ctx.lineWidth = 5; ctx.lineCap = "round"; ctx.lineJoin = "round";
+        const ln = (...p) => { ctx.beginPath(); p.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); };
+        const box = (x, y, ww, h2) => ln([x, y], [x + ww + 3, y + 3], [x + ww, y + h2], [x - 2, y + h2 - 2], [x, y]);
+        const say = (str, x, y, size = 34) => { ctx.font = `700 ${size}px "LXGW WenKai TC", serif`; ctx.fillText(str, x, y); };
+        const wig = (x, y, len) => { ctx.beginPath(); ctx.moveTo(x, y); for (let i = 0; i < len; i += 14) ctx.quadraticCurveTo(x + i + 5, y - 13 + (i % 3) * 5, x + i + 14, y); ctx.stroke(); };
+        box(96, 46, 250, 58); say(OW.title || "", 112, 88, 32);
+        box(250, 150, 420, 210); ln([390, 150], [392, 360]); ln([530, 150], [528, 360]); ln([110, 256], [670, 254]);
+        wig(280, 138, 80); wig(420, 138, 80); wig(560, 138, 70); wig(110, 210, 110); wig(110, 320, 110);
+        say("DV：", 250, 452, 44); ctx.lineWidth = 4;
+        [...(OW.list || []), "4)"].forEach((str, i) => { const y = 440 + i * 56; say(str, 370, y); if (str === "4)") wig(420, y - 8, 190); });
+        for (let i = 0; i < 3; i++) { const y = 110 + i * 150; say(`phase ${i + 1}`, 700, y + 50, 32); box(820, y, 200, 78); wig(846, y + 48, 140); if (i < 2) { ln([920, y + 84], [920, y + 140]); ln([908, y + 126], [920, y + 142], [932, y + 126]); } }
+        // 「到此一遊」
+        const v = (str, x, y, c) => { ctx.fillStyle = c; ctx.font = `700 22px "LXGW WenKai TC", serif`; [...str].forEach((ch, i) => ctx.fillText(ch, x, y + i * 25)); };
+        v("到此一遊", 50, 420, "#2b3a67"); v("到此一遊", 92, 440, "#2f8a5a"); v("到此一遊", 134, 416, "#2f8a5a"); v("到此一遊", 176, 436, "#2b3a67");
+      });
+      face(wb, 1.9, 1.14, wbTex, 0, 0, .023);
+      for (const [x, y, c] of [[.81, .34, 0x2b3f86], [.88, .12, 0xf1c53a], [.83, .1, 0x2f8a5a], [.87, .06, 0xc9462f], [.84, .02, 0x2b3f86], [.8, -.12, 0xc9462f], [.88, -.2, 0x4aa3a0], [.87, -.32, 0x4aa3a0], [.8, -.36, 0x2f8a5a]]) cy(wb, .018, .018, .016, c, x, y, .03, 14).rotation.x = Math.PI / 2;
+      rb(wb, .02, .24, .02, 0xc8323c, .925, .38, .034, .005);
+      for (const x of [.865, .895]) rb(wb, .02, .24, .02, 0x2b3f86, x, .38, .034, .005);
+      rb(wb, .4, .03, .07, 0xb8bcbe, .2, -.62, .04, .01);
+      room.add(hotspot(wb, { label: "白板", stand: [-1.9, -1.6], act: () => { const Q = (D.copy.eggs || {}).question; if (Q) egg("question", "白板角落的問題", Q); } }));
+
+      // 書桌上方的兩層層架：獎座、紅蘋果、石盤、照片
+      const sh2 = new T.Group();
+      sh2.position.set(-.18, 0, -2.49);
+      rb(sh2, 1.24, .028, .2, 0xe9dcc4, 0, 2.0, 0, .008);
+      rb(sh2, 1.24, .028, .2, W1, 0, 1.5, 0, .008);
+      for (const x of [-.48, .5]) for (const y of [1.93, 1.43]) rb(sh2, .02, .11, .15, 0xdedbd2, x, y, -.01, .005);
+      for (const x of [-.45, -.33]) {                                                      // 兩座方尖碑形的水晶獎座，橘色底座
+        const G = { transparent: true, opacity: .72, roughness: .15 };
+        for (const [r1, r2, hh, y, c] of [[.032, .05, .2, 1.648, 0xe3e6e2], [0, .032, .045, 1.77, 0xe3e6e2], [.033, .042, .1, 1.61, 0xe8cfa6]]) cy(sh2, r1, r2, hh, c, x, y, 0, 4, G).rotation.y = Math.PI / 4;
+        rb(sh2, .078, .034, .07, 0xdc7f22, x, 1.531, 0, .004);
+      }
+      put(sh2, new T.SphereGeometry(.05, 18, 14), mat(0xd31f3c), -.2, 1.562, .03);          // 紅球
+      cy(sh2, .016, .016, .006, 0x7a5aa8, -.2, 1.611, .03, 14);
+      const relief = tex(256, 256, (ctx, w, hh) => {                                       // 灰色的浮雕圓盤
+        ctx.fillStyle = "#7d8080"; ctx.fillRect(0, 0, w, hh);
+        let k = 9; const r = () => { k = (k * 16807) % 2147483647; return k / 2147483647; };
+        for (let i = 0; i < 150; i++) { ctx.strokeStyle = i % 2 ? "rgba(40,44,46,.4)" : "rgba(214,218,216,.4)"; ctx.lineWidth = 2 + r() * 3; ctx.strokeRect(r() * w, r() * hh, 6 + r() * 34, 5 + r() * 22); }
+        for (const q of [30, 62]) { ctx.strokeStyle = "rgba(40,44,46,.45)"; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(128, 128, q, 0, Math.PI * 2); ctx.stroke(); }
+      });
+      cy(sh2, .145, .145, .025, 0x7f8283, 0, 1.682, -.03, 32).rotation.x = Math.PI / 2 - .1;
+      const dface = new T.Mesh(new T.CircleGeometry(.14, 32), new T.MeshStandardMaterial({ map: relief, roughness: .8 }));
+      dface.position.set(0, 1.684, -.016); dface.rotation.x = -.1; sh2.add(dface);
+      rb(sh2, .19, .03, .06, 0xb9d3da, 0, 1.529, -.01, .004, { transparent: true, opacity: .8 });
+      for (const [x, y, c, c2, rz] of [[.21, 1.67, 0x4b4644, 0xb8b2aa, -.05], [.33, 1.665, 0xe0a02c, 0x33251f, -.1]]) {   // 小夾子上的卡片
+        rb(sh2, .004, .1, .004, 0x8a8f92, x, 1.56, .01, .001);
+        rb(sh2, .03, .024, .03, x < .3 ? 0xd8d23c : 0xcfc8a8, x, 1.526, .01, .003);
+        const cd = rb(sh2, .096, .135, .004, c, x, y, .012, .001); cd.rotation.z = rz;
+        rb(sh2, .046, .06, .003, c2, x, y - .012, .016, .001).rotation.z = rz;
+      }
+      rb(sh2, .19, .18, .014, 0x2f6b2b, .49, 1.604, -.01, .003).rotation.z = -.03;          // 綠底黃圓的小畫
+      for (const [x, y] of [[.5, 1.66], [.462, 1.553]]) cy(sh2, .036, .036, .003, 0xc4d63a, x, y, -.001, 24).rotation.x = Math.PI / 2;
+      // 掛杯架：木頭柱子，掛著兩個白色馬克杯
+      cy(room, .06, .065, .015, 0xa9713f, -.56, .803, -2.42, 20);
+      cy(room, .011, .011, .4, 0xa9713f, -.56, 1.0, -2.42, 10);
+      for (const [y, ry] of [[1.16, 0], [1.0, .5]]) rb(room, .17, .012, .012, 0xa9713f, -.56, y, -2.42, .004).rotation.y = ry;
+      for (const [x, z] of [[-.625, -2.41], [-.495, -2.41]]) { const mg = cy(room, .036, .032, .08, 0xf7f5ef, x, 1.1, z, 20); mg.rotation.x = Math.PI / 2 - .35; }
+      room.add(hotspot(sh2, { label: "層架", stand: [-.1, -1.5], text: "兩座獎座、一顆紅球、一面浮雕圓盤和幾張卡片，都擺在老師的書桌上方。" }));
+
+      // 窗戶右邊的頂天書櫃：上下是奶油色門片，中間開放、塞滿書，邊條是木頭色
+      const shelf = new T.Group(), CR = 0xf0eadc, TR = 0xb07a4a;
+      shelf.position.set(2.53, 0, -2.42);
+      rb(shelf, 1.02, .86, .36, CR, 0, .43, 0, .015);
+      rb(shelf, 1.02, .9, .36, CR, 0, 2.33, 0, .015);
+      rb(shelf, 1.02, 1.04, .03, 0xe2dac8, 0, 1.38, -.16, .01);
+      for (const x of [-.5, .5]) rb(shelf, .025, 1.04, .36, CR, x, 1.38, 0, .006);
+      rb(shelf, .025, 1.0, .33, CR, .16, 1.38, 0, .006);
+      for (const y of [.875, 1.88]) rb(shelf, 1.04, .03, .38, TR, 0, y, 0, .008);
+      rb(shelf, .98, .025, .32, CR, 0, 1.38, 0, .006);
+      for (const x of [-.17, .17]) { rb(shelf, .006, .8, .006, 0xcabfa8, x, .43, .182, .002); rb(shelf, .006, .86, .006, 0xcabfa8, x, 2.33, .182, .002); }
+      for (const x of [-.22, -.12, .22]) { rb(shelf, .014, .1, .02, TR, x, .7, .19, .005); rb(shelf, .014, .1, .02, TR, x, 2.02, .19, .005); }
+      const colors = [0x22324a, 0xf2efe6, 0xad4f36, 0xe2b13c, 0x5d7d60, 0x2f5fa0, 0xe9e4d8, 0x1f2126, 0xc9462f, 0x8fb0b8];
       let seed = 5;
       const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-      for (let row = 0; row < 4; row++) {
-        const y = .04 + row * .46;
-        rb(shelf, .96, .04, .4, COL.woodD, 0, y, 0, .015);
-        let x = -.44;
-        while (x < .4) {
-          const bw = .05 + rnd() * .05, bh = .26 + rnd() * .12;
-          const book = rb(shelf, bw, bh, .3, colors[Math.floor(rnd() * colors.length)], x + bw / 2, y + .02 + bh / 2, 0, .012);
+      shelf.userData.books = [];
+      for (const [y, x0, x1] of [[.89, -.48, .14], [.89, .18, .48], [1.395, -.48, .14], [1.395, .18, .48]]) {
+        let x = x0 + .01;
+        while (x < x1 - .05) {
+          const bw = .026 + rnd() * .03, bh = .27 + rnd() * .13;
+          const book = rb(shelf, bw, bh, .22, colors[Math.floor(rnd() * colors.length)], x + bw / 2, y + .01 + bh / 2, .02, .006);
           book.userData.y = book.position.y;
-          (shelf.userData.books = shelf.userData.books || []).push(book);
-          if (rnd() > .86) book.rotation.z = .12;
-          x += bw + .006;
+          shelf.userData.books.push(book);
+          if (rnd() > .92) { book.rotation.z = .16; x += .03; }
+          x += bw + .004;
         }
       }
-      rb(shelf, .96, .04, .42, COL.woodD, 0, 1.9, 0, .015);
-      room.add(hotspot(shelf, { label: "論文書架", stand: [-2.2, -1.55], act: booksAct }));
-      colliders.push([-3, -2.7, -1.9, -2.0]);
-      // 佈告欄
-      const cork = new T.Group();
-      cork.position.set(-1.25, 1.6, -2.58);
-      rb(cork, 1.0, .75, .05, 0xc49a6c, 0, 0, 0, .03);
-      const corkTex = tex(500, 375, (ctx, w, hh) => {
-        ctx.fillStyle = "#c49a6c"; ctx.fillRect(0, 0, w, hh);
-        for (let i = 0; i < 900; i++) { ctx.fillStyle = `rgba(${i % 2 ? "0,0,0" : "255,255,255"},.08)`; ctx.fillRect((i * 97) % w, (i * 57) % hh, 3, 3); }
-        for (const [c, x, y, r] of [["#f0e3bf", 40, 40, -4], ["#edcfc4", 200, 30, 3], ["#d5e0da", 340, 60, -2], ["#fffdf6", 90, 200, 2], ["#f0e3bf", 260, 210, -3]]) {
-          ctx.save(); ctx.translate(x + 55, y + 55); ctx.rotate(r * Math.PI / 180);
-          ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.fillRect(-50, -48, 110, 110);
-          ctx.fillStyle = c; ctx.fillRect(-55, -55, 110, 110);
-          ctx.fillStyle = "rgba(48,60,51,.45)"; for (let k = 0; k < 3; k++) ctx.fillRect(-40, -25 + k * 20, 70 - k * 10, 6);
-          ctx.fillStyle = "#ad4f36"; ctx.beginPath(); ctx.arc(0, -48, 7, 0, Math.PI * 2); ctx.fill();
-          ctx.restore();
-        }
-      });
-      face(cork, .94, .69, corkTex, 0, 0, .03);
-      room.add(hotspot(cork, { label: "佈告欄", stand: [-1.25, -1.5], text: "大家貼的便利貼都在佈告欄。看完這一天，也可以去貼一張。" }));
-      // 老師的黑色辦公椅
+      room.add(hotspot(shelf, { label: "書架", stand: [2.3, -1.7], act: booksAct }));
+      colliders.push([2.0, -2.7, 3.05, -2.22]);
+      // 老師的黑色網背辦公椅，有頭枕
       const office = new T.Group();
       officeChair = office;
       office.position.set(.75, 0, -1.3);
@@ -737,30 +920,50 @@ window.Day = (() => {
       }
       cy(office, .035, .035, .34, COL.steel, 0, .26, 0, 16);
       rb(office, .56, .1, .52, COL.black, 0, .48, 0, .05);
-      const back = rb(office, .52, .7, .09, COL.black, 0, .92, -.26, .05);
+      const back = new T.Group();
+      back.position.set(0, .92, -.27);
       back.rotation.x = .1;
+      office.add(back);
+      rb(back, .5, .66, .025, 0x55555c, 0, 0, 0, .01);                                    // 網布
+      for (const x of [-.25, .25]) rb(back, .035, .7, .05, COL.black, x, 0, 0, .015);
+      for (const y of [-.34, .34]) rb(back, .53, .04, .05, COL.black, 0, y, 0, .015);
+      chairRest = new T.Group();                                                           // 頭枕（老師坐下時收起來，不然會穿進頭裡）
+      back.add(chairRest);
+      rb(chairRest, .04, .2, .03, COL.black, 0, .43, -.03, .01);
+      rb(chairRest, .32, .13, .06, COL.black, 0, .54, -.02, .03);
       for (const x of [-.3, .3]) { rb(office, .035, .18, .035, 0x3a3842, x, .6, 0, .01); rb(office, .07, .04, .3, COL.black, x, .7, 0, .015); }
       room.add(office);
       colliders.push({ cx: .75, cz: -1.3, r: .36 });
-      // 可以收起來的鐵椅：下午很多人會來坐
-      const steel = new T.Group();
-      steel.position.set(2.38, 0, -1.1);
-      steel.rotation.y = -Math.PI / 2;
-      for (const x of [-.19, .19]) {
-        const f = rb(steel, .032, .48, .032, 0x9aa1a8, x, .24, .18, .01); f.rotation.x = .1;
-        const r = rb(steel, .032, .98, .032, 0x9aa1a8, x, .49, -.18, .01); r.rotation.x = -.1;
-      }
-      rb(steel, .42, .035, .4, COL.steel, 0, .47, 0, .012);
-      rb(steel, .4, .19, .03, COL.steel, 0, .85, -.22, .012);
+      // 來談的人坐的鐵椅：米白色、可以折起來，常坐的那張綁了椅墊
+      const folding = (x, z, ry, cushion) => {
+        const c = new T.Group();
+        c.position.set(x, 0, z);
+        c.rotation.y = ry;
+        const M = 0xdad6cc, D2 = 0xb9b4a8;
+        for (const xx of [-.2, .2]) {
+          const f = rb(c, .028, .98, .028, M, xx, .46, .0, .01); f.rotation.x = -.34;
+          const r = rb(c, .028, .56, .028, D2, xx * .92, .25, -.02, .01); r.rotation.x = .52;
+        }
+        rb(c, .4, .024, .026, D2, 0, .07, .17, .008);
+        rb(c, .4, .03, .38, M, 0, .47, .03, .012);
+        const b = rb(c, .43, .2, .026, M, 0, .84, -.19, .012); b.rotation.x = -.2;
+        if (cushion) rb(c, .4, .05, .38, 0xe6d8ba, 0, .51, .03, .022);
+        else for (let i = 0; i < 12; i++) cy(c, .012, .012, .004, D2, -.12 + (i % 4) * .08, .487, -.06 + Math.floor(i / 4) * .08, 8);
+        return c;
+      };
+      const steel = folding(2.42, -1.05, -Math.PI / 2, true);
+      room.add(folding(2.3, .12, -Math.PI / 2 - .5, false));
+      colliders.push({ cx: 2.3, cz: .12, r: .3 });
       room.add(hotspot(steel, { label: "鐵椅", stand: [1.45, -.55], text: "這張可以收起來的鐵椅。很多人都在這裡坐過、哭過。",
         meet: () => { const M = (D.copy.eggs || {}).meeting; if (M && msgOf(M.name)) egg("meeting", "開完會", `「${M.text}」— ${M.name}`); } }));
       colliders.push({ cx: 2.38, cz: -1.1, r: .34 });
       // 衛生紙（衛生紙補給站）
       const tissue = new T.Group();
-      tissue.position.set(1.6, .8, -.72);
+      tissue.position.set(1.66, .8, -.8);
       tissue.rotation.y = 1.2;
-      rb(tissue, .26, .1, .14, COL.white, 0, .05, 0, .02);
-      rb(tissue, .26, .02, .14, COL.blue, 0, .02, 0, .008);
+      rb(tissue, .28, .08, .15, COL.white, 0, .04, 0, .025);
+      rb(tissue, .24, .012, .12, 0xf2dc3a, 0, .082, 0, .005);
+      rb(tissue, .05, .014, .05, 0x3a7a3e, -.07, .086, .01, .004);
       const sheet = rb(tissue, .09, .09, .005, 0xffffff, 0, .14, 0, .002);
       sheet.rotation.z = .2;
       room.add(hotspot(tissue, { label: "衛生紙", stand: [1.45, -1.3], act: tissueAct }));
@@ -829,10 +1032,22 @@ window.Day = (() => {
       const door = new T.Group();
       door.position.set(0, 0, -.475);
       doorPivot.add(door);
-      rb(door, .08, 2.1, .95, COL.navy, 0, 1.05, 0, .03);
-      cy(door, .035, .035, .08, COL.mustard, .06, 1.0, -.32, 12).rotation.z = Math.PI / 2;
-      const plateTex = tex(256, 128, (ctx, w, hh) => { ctx.fillStyle = "#fffdf6"; ctx.fillRect(0, 0, w, hh); ctx.fillStyle = "#22324a"; ctx.font = `700 84px "Bricolage Grotesque", sans-serif`; ctx.textAlign = "center"; ctx.fillText("813", w / 2, 96); });
-      face(door, .36, .18, plateTex, .05, 1.65, 0, Math.PI / 2);
+      rb(door, .06, 2.1, .95, 0xf7f5f0, 0, 1.05, 0, .02);
+      cy(door, .03, .03, .06, 0xb4b7ba, .05, 1.0, -.38, 16).rotation.z = Math.PI / 2;
+      rb(door, .02, .022, .13, 0xb4b7ba, .085, 1.0, -.33, .008);
+      // 門牌：橢圓的 0813，下面是名牌
+      const plateTex = tex(300, 380, (ctx, w, hh) => {
+        ctx.clearRect(0, 0, w, hh);
+        ctx.fillStyle = "#dfe5e8"; ctx.beginPath(); ctx.ellipse(150, 62, 88, 46, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#4b5157"; ctx.font = `700 58px "Bricolage Grotesque", sans-serif`; ctx.textAlign = "center"; ctx.fillText("0813", 150, 82);
+        ctx.fillStyle = "#33373b"; ctx.fillRect(30, 134, 240, 236);
+        ctx.fillStyle = "#f4f6f3"; ctx.fillRect(38, 142, 224, 220);
+        ctx.fillStyle = "#3f7a5a"; ctx.font = `700 38px "Noto Sans TC", sans-serif`; ctx.fillText("傳播學院", 150, 192); ctx.fillText("陳 宜 秀", 150, 242);
+        ctx.fillStyle = "#c8323c"; ctx.fillRect(196, 262, 56, 34); ctx.fillStyle = "#c9cfcc"; ctx.fillRect(48, 268, 136, 10); ctx.fillRect(48, 286, 110, 10);
+      });
+      face(door, .4, .5, plateTex, .034, 1.55, 0, Math.PI / 2).material.transparent = true;
+      for (const [w2, h2, y, z] of [[.05, 2.2, 1.1, .5], [.05, 2.2, 1.1, -.5]]) rb(room, .16, h2, w2, 0x8f9294, -3.06, y, 1.6 + z, .01);
+      rb(room, .16, .06, 1.05, 0x8f9294, -3.06, 2.18, 1.6, .01);
       room.add(hotspot(doorPivot, { label: "門", stand: [-2.3, 1.2], act: doorAct }));
       // 窗戶照進來的光斑
       const patch = tex(256, 256, (ctx, w, hh) => {
@@ -1063,6 +1278,10 @@ window.Day = (() => {
         ? `<ol class="note-list">${list.map((x) => `<li><b>${x.title}</b>${x.author ? `・${x.author}` : ""}${x.note ? `<small>${x.note}</small>` : ""}</li>`).join("")}</ol>`
         : "書架上那一排，是 321 每週要讀的書。書單還在整理，之後會放上來。";
       egg("books", R.title || "321 必讀書單", html, 9000);
+    }
+    function cartAct(g) {
+      g.userData.books.forEach((b, i) => { if (Math.random() < .5) gsap.fromTo(b.position, { y: b.userData.y }, { y: b.userData.y + .08 + Math.random() * .08, duration: .18, yoyo: true, repeat: 1, delay: i * .005, ease: "power2.out" }); });
+      note("<b>學生的論文</b>學生的碩士論文，就排在玻璃白板下面。");
     }
     function plantAct(g) {
       g.children.forEach((c, i) => { if (i > 0) gsap.fromTo(c.rotation, { z: c.rotation.z }, { z: c.rotation.z + .5, duration: .15, yoyo: true, repeat: 3, delay: i * .02 }); });
@@ -1317,9 +1536,9 @@ window.Day = (() => {
       if (reducedMotion()) { gsap.set("#cal-list", { autoAlpha: 1 }); if (flow) later(4, done); return; }
       if (flow && !chase) calShot();
       const o = { i: 0 };
-      q(gsap.timeline({ onComplete: () => { if (flow) later(auto ? .9 : 4.2, done); } })
+      q(gsap.timeline({ onComplete: () => { if (flow) later(auto ? 2.8 : 5.5, done); } })
         .fromTo(".cal-card", { y: 30, autoAlpha: 0, rotateX: -20 }, { y: 0, autoAlpha: 1, rotateX: 0, duration: .4, ease: "back.out(1.6)" }, flow ? .2 : 0)
-        .to(o, { i: years.length - 1, duration: auto ? 1.1 : 2.2, ease: "power1.in", onUpdate: () => {
+        .to(o, { i: years.length - 1, duration: auto ? 1.7 : 2.4, ease: "power1.in", onUpdate: () => {
           const k = Math.round(o.i);
           const sem = $("cal-sem");
           if (sem && sem.textContent !== years[k]) {
@@ -1337,6 +1556,7 @@ window.Day = (() => {
     function sitDown() {
       const turn = fig.root.rotation.y + Math.atan2(Math.sin(Math.PI - fig.root.rotation.y), Math.cos(Math.PI - fig.root.rotation.y));
       Object.assign(me, { x: .75, vx: 0, vz: 0, face: fig.root.rotation.y, sit: true });
+      chairRest.visible = false;
       if (reducedMotion()) { Object.assign(me, { z: -1.3, y: .03, face: Math.PI }); laptopReal.lid.rotation.x = LID_OPEN; laptopReal.screen.material.opacity = 1; return; }
       q(gsap.to(me, { z: -1.3, y: .03, face: turn, duration: .45, ease: "power2.out" }));
       q(gsap.to(cam, { k: .74, ty: .8, duration: 1.1, ease: "power2.inOut" }));
@@ -1538,6 +1758,8 @@ window.Day = (() => {
       if (!ok) return false;
       try {
         T = window.THREE;
+        if (/[?&]debug\b/.test(location.search)) Object.assign(window, { __dayHot: hot, __dayAct: activate });
+        if (/[?&]debug\b/.test(location.search)) window.__dayLook = (p, q) => { const a = v3().set(...p), b = v3().set(...q); chase = () => { camera.position.copy(a); camera.lookAt(b); }; };
         if (/[?&]debug\b/.test(location.search)) window.__dayDebug = () => ({ me: { ...me }, cam: camera && camera.position.toArray().map((v) => +v.toFixed(2)), mode, chase: !!chase, intro: !!intro });
         const host = $("day-3d");
         renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
@@ -1596,7 +1818,7 @@ window.Day = (() => {
       if (!w || !hh) return;
       renderer.setSize(w, hh, false);
       camera.aspect = w / hh;
-      cam.dist = 14 * Math.max(1, Math.min(2.2, 1.55 / camera.aspect));
+      cam.dist = 14 * Math.max(1, Math.min(2.7, 1.55 / camera.aspect));
       camera.updateProjectionMatrix();
       if (POV.on) povAim();
     }
@@ -1740,7 +1962,7 @@ window.Day = (() => {
       b.hidden = false;
       popBubble(b);
       clearTimeout(sayTimer);
-      sayTimer = setTimeout(() => { b.hidden = true; }, ms);
+      sayTimer = setTimeout(() => { b.hidden = true; }, Math.max(ms, 900 + text.length * 150) / rate);
     }
 
     function key(e) {
@@ -1929,8 +2151,8 @@ window.Day = (() => {
       setHover(null);
       povOff();
       cam.ty = .6;
-      officeChair.visible = true;
-      laptopReal.g.visible = mode !== "meeting";   // 14:00 桌上不放電腦，專心聊天
+      officeChair.visible = chairRest.visible = true;
+      laptopReal.g.visible = imacG.visible = mode !== "meeting";   // 18:00 桌上不放電腦，專心聊天
       busy = false;
       running = true;
       chase = null;
@@ -2015,7 +2237,7 @@ window.Day = (() => {
       }
       meet.left = shuffle(meet.list.map((_, i) => i));
       if (reducedMotion()) { stillWords(layer); applyNight(.6); autoNext(14000); return; }
-      q(gsap.to(dusk, { v: 1, duration: 18, delay: wait + 3, ease: "sine.inOut", onUpdate: () => applyNight(dusk.v) }));
+      q(gsap.to(dusk, { v: 1, duration: 23, delay: wait + 3, ease: "sine.inOut", onUpdate: () => applyNight(dusk.v) }));
       later(wait, () => { wave(); rainWords(layer); });
     }
     function shuffle(a) {
@@ -2031,13 +2253,13 @@ window.Day = (() => {
     }
     /* 分成幾條直的跑道往下飄，同一條跑道保持距離，所以不會疊在一起 */
     function rainWords(layer) {
-      const t0 = gsap.ticker.time;
+      const now = () => gsap.globalTimeline.time(), t0 = now();   // 用動畫的時間，中途改播放速度也不會疊在一起
       let W = 0, H = 0, lanes = 0, lw = 0, speed = 0, air = 0, nextAt = [], order = [];
       const plan = () => {
         W = layer.clientWidth; H = layer.clientHeight;
         lanes = W >= (BigText.on() ? 1280 : 1100) ? 4 : W >= 760 ? 3 : BigText.on() ? 1 : 2;
-        lw = W / lanes; speed = Math.max(90, H / (W < 700 ? 5.4 : 7.2)); air = W < 700 ? 22 : 84;
-        const t = gsap.ticker.time - t0;
+        lw = W / lanes; speed = Math.max(64, H / (W < 700 ? 7.4 : 9.6)); air = W < 700 ? 22 : 84;
+        const t = now() - t0;
         nextAt = Array.from({ length: lanes }, (_, k) => t + k * .42);
         order = shuffle(nextAt.map((_, k) => k));
         // 視窗變窄：還在飄的那幾張拉回畫面裡
@@ -2053,7 +2275,7 @@ window.Day = (() => {
           if (auto) return;
           pool = shuffle(meet.list.map((_, i) => i));   // 自己逛：一直飄下去
         }
-        const t = gsap.ticker.time - t0;
+        const t = now() - t0;
         if (!document.querySelector(".mt-read")) {
           const k = order.find((x) => nextAt[x] <= t && x !== last) ?? (lanes < 3 ? order.find((x) => nextAt[x] <= t) : undefined);
           if (k !== undefined) {
@@ -2064,7 +2286,7 @@ window.Day = (() => {
             const w = el.offsetWidth, hh = el.offsetHeight, free = Math.max(0, lw - w - 12);
             el.style.left = `${(k * lw + 6 + Math.random() * free).toFixed(0)}px`;
             el.style.setProperty("--sw", `${(3 + Math.random() * 2).toFixed(1)}s`);
-            nextAt[k] = t + (hh + air + Math.random() * 40) / (speed * PACE);
+            nextAt[k] = t + (hh + air + Math.random() * 40) / speed;
             const tw = gsap.fromTo(el, { y: -hh * .4 }, { y: H - hh * .5, duration: (H - hh * .1) / speed, ease: "none", onComplete: () => el.remove(),
               onUpdate() { const k = this.progress(); el.style.opacity = Math.max(0, Math.min(1, k * 11, (1 - k) * 8)).toFixed(2); } });
             el.addEventListener("pointerenter", () => tw.timeScale(.15));
@@ -2105,7 +2327,7 @@ window.Day = (() => {
       note("<b>門外的桃樹</b>教學像種樹：學生的話越多，這棵樹開得越滿。", 3600);
     }
     /* 越來越茂密：門外的桃樹長高、開花；房間裡一盆一盆冒出來 */
-    const SPROUT_AT = [[2.92, -2.45], [-1.6, 2.56], [2.95, .85], [.45, 2.6], [-2.9, .12], [1.55, 2.6], [-.6, 2.6], [2.95, -.25]];
+    const SPROUT_AT = [[2.92, -1.85], [-1.6, 2.56], [2.95, .95], [.45, 2.6], [-2.86, .62], [1.55, 2.6], [-.6, 2.6], [2.95, -.25]];
     function grow(k) {
       if (!peachG) return;
       const P = peachG.userData;
@@ -2366,7 +2588,7 @@ window.Day = (() => {
       gsap.fromTo(".kg-panel", { autoAlpha: 0, y: 10 }, { autoAlpha: 1, y: 0, duration: .35, delay: .2, ease: "power2.out" });
       if (sel < 0) select(0);
       ready();
-      if (auto) autoNext(4600);
+      if (auto) autoNext(8000);
     }
     /* 螢幕落在畫面的哪裡，由 3D 筆電決定；沒有 3D 就放在正中間 */
     function layout() {
@@ -2521,7 +2743,7 @@ window.Day = (() => {
     /* 閒著的時候，自己一個一個議題逛 */
     function tour() {
       if (!alive || !grown || busy || reducedMotion() || !tNodes.length) return;
-      if (now() - lastTouch < (auto ? 2500 : 6000) || now() - tourAt < (auto ? 1900 : 6000)) return;
+      if (now() - lastTouch < (auto ? 2500 : 7000) || now() - tourAt < (auto ? 3200 : 7000) / rate) return;
       select((sel + 1) % tNodes.length);
     }
     function out() {
@@ -2670,7 +2892,7 @@ window.Day = (() => {
       const hold = t0 + cs.length * .3 + .3;
       tl.fromTo(".tr-award", { y: 30, scale: .9, autoAlpha: 0 }, { y: 0, scale: 1, autoAlpha: 1, duration: .45, ease: "back.out(2)" }, hold)
         .call(() => Sfx.play("chime"), null, hold);
-      const b0 = hold + (auto ? 1.7 : 3);
+      const b0 = hold + (auto ? 3.4 : 4.6);
       tl.to(cs, { scale: 0, rotate: 20, duration: .3, stagger: .06, ease: "back.in(1.8)" }, b0)
         .to(".tr-award", { scale: .8, autoAlpha: 0, duration: .25 }, b0)
         .set("#tr-grid", { autoAlpha: 1 }, b0 + .4)
@@ -2680,8 +2902,9 @@ window.Day = (() => {
       medals.forEach((m, i) => tl.call(() => unlock(i, false, true), null, b0 + .75 + i * .11));
       const b1 = b0 + .75 + medals.length * .11 + .1;
       const pick = [0, items.findIndex((x) => x.t === "男神"), items.findIndex((x) => /衛生紙/.test(x.t))].filter((i, k, a) => i >= 0 && a.indexOf(i) === k);
-      pick.forEach((i, k) => tl.call(() => unlock(i, true, false, true), null, b1 + k * 1.1));
-      tl.call(() => autoNext(100), null, b1 + pick.length * 1.1);
+      let at = b1;
+      pick.forEach((i) => { tl.call(() => unlock(i, true, false, true), null, at); at += readFor(items[i].t + items[i].q, 4.6); });
+      tl.call(() => autoNext(100), null, at);
     }
     /* 從 11:00 螢幕飛出來的圓：前四個變成成績，其他散開 */
     function flyIn(dots, cs) {
@@ -2973,7 +3196,7 @@ window.Day = (() => {
       const dt = Math.min(.1, (dtMs || 16) / 1000);
       boost *= Math.exp(-dt * 1.1);
       if (boost < .02) boost = 0;
-      if (loop && !viewing) loop.timeScale(1 + boost + (auto ? .25 : 0));
+      if (loop && !viewing) loop.timeScale(1 + boost);
       const sp = $("pz-speed"), cam = $("pz-cam");
       if (sp) sp.textContent = boost > .3 ? `×${(1 + boost).toFixed(1)}` : "";
       if (cam) cam.classList.toggle("fast", boost > 1.5);
@@ -3065,7 +3288,7 @@ window.Day = (() => {
       <g class="sh-body"><circle cx="45" cy="34" r="26"/><path d="M22 92c0-26 10-40 23-40s23 14 23 40v8H22z"/>
       <g class="sh-leg l"><rect x="30" y="96" width="12" height="32" rx="6"/></g><g class="sh-leg r"><rect x="48" y="96" width="12" height="32" rx="6"/></g>
       <g class="sh-arm l"><rect x="14" y="60" width="11" height="32" rx="5.5"/></g><g class="sh-arm r"><rect x="65" y="60" width="11" height="32" rx="5.5"/></g></g></svg>`;
-    const ART = (p) => /813/.test(p) ? `<svg viewBox="0 0 120 120" aria-hidden="true"><rect x="30" y="14" width="60" height="96" rx="4" fill="#22324a"/><rect x="44" y="30" width="32" height="14" rx="2" fill="#fffdf6"/><text x="60" y="41" text-anchor="middle" font-size="11" font-weight="700" fill="#22324a" font-family="Bricolage Grotesque, sans-serif">813</text><circle cx="80" cy="66" r="4" fill="#f1ce59"/></svg>`
+    const ART = (p) => /813/.test(p) ? `<svg viewBox="0 0 120 120" aria-hidden="true"><rect x="26" y="10" width="68" height="100" rx="2" fill="#8f9294"/><rect x="31" y="15" width="58" height="95" rx="2" fill="#f7f5f0"/><ellipse cx="60" cy="30" rx="13" ry="7" fill="#dfe5e8"/><text x="60" y="33.4" text-anchor="middle" font-size="9" font-weight="700" fill="#4b5157" font-family="Bricolage Grotesque, sans-serif">0813</text><rect x="45" y="41" width="30" height="27" fill="#33373b"/><rect x="46.5" y="42.5" width="27" height="24" fill="#f4f6f3"/><text x="60" y="51" text-anchor="middle" font-size="6" font-weight="700" fill="#3f7a5a" font-family="Noto Sans TC, sans-serif">傳播學院</text><text x="60" y="59.5" text-anchor="middle" font-size="6" font-weight="700" fill="#3f7a5a" font-family="Noto Sans TC, sans-serif">陳 宜 秀</text><circle cx="81" cy="76" r="3" fill="#b4b7ba"/><rect x="72" y="74.8" width="9" height="2.4" rx="1.2" fill="#b4b7ba"/></svg>`
       : /車/.test(p) ? `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M24 70l12-22h46l14 22z" fill="#9fb7d9"/><path d="M14 70h92a6 6 0 0 1 6 6v14H8V76a6 6 0 0 1 6-6z" fill="#f4f1ea" stroke="#22324a" stroke-width="2"/><circle cx="34" cy="92" r="10" fill="#26242b"/><circle cx="86" cy="92" r="10" fill="#26242b"/></svg>`
       : `<svg viewBox="0 0 120 120" aria-hidden="true"><path d="M14 46 60 18l46 28z" fill="#ad4f36"/><rect x="20" y="46" width="80" height="64" fill="#efe2cf"/><rect x="32" y="60" width="16" height="18" fill="#3f4954"/><rect x="72" y="60" width="16" height="18" fill="#3f4954"/><rect x="52" y="78" width="16" height="32" fill="#6b4a2d"/><text x="60" y="42" text-anchor="middle" font-size="13" font-weight="700" fill="#fffdf6" font-family="Noto Sans TC, sans-serif">藝中</text></svg>`;
     const later = (fn, ms) => { timers.push(setTimeout(fn, ms / PACE)); };
@@ -3127,7 +3350,7 @@ window.Day = (() => {
           .to(sh, { autoAlpha: 1, duration: .2, delay: caught.has(to) ? .4 : 1 });
       }
       clearTimeout(autoCatch);
-      if (auto) autoCatch = setTimeout(() => { if (!stopped && alive()) catchIt(true); }, 1400);
+      if (auto) autoCatch = setTimeout(() => { if (!stopped && alive()) catchIt(true); }, 1400 / rate);
     }
     function nearest() {
       const sh = $("sh-shadow");
@@ -3178,9 +3401,9 @@ window.Day = (() => {
             gsap.fromTo(q, { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: .4, ease: "back.out(2)" });
           }
           if (!auto) egg("places", "歌單拼好了", `${places.map((x) => x.place).join("、")}都找到了。口袋裡的歌單全部攤開了，點一首，到 YouTube 聽。`, 7000);
-          autoNext(3000);
-        }, auto ? 1300 : 1700);
-      } else later(() => { if (alive()) run(); }, auto ? 1500 : 3800);
+          autoNext(K.message ? readFor(K.message) * 1000 : 3000);
+        }, readFor(p.text) * 1000);
+      } else later(() => { if (alive()) run(); }, readFor(p.text) * 1000 + (auto ? 0 : 1200));
     }
     /* 影子的口袋掉出一張紙條，飛進下面的歌單 */
     function dropSlip(part, from) {
@@ -3328,7 +3551,7 @@ window.Day = (() => {
       const box = $("en-roll-box"), inn = $("en-roll");
       if (!box || !inn) return;
       const dist = inn.scrollHeight + box.clientHeight;
-      rollTL = gsap.fromTo(inn, { y: box.clientHeight }, { y: -inn.scrollHeight, duration: dist / 28, ease: "none", repeat: -1 });
+      rollTL = gsap.fromTo(inn, { y: box.clientHeight }, { y: -inn.scrollHeight, duration: dist / 23, ease: "none", repeat: -1 });
       box.addEventListener("pointerenter", () => rollTL && rollTL.pause());
       box.addEventListener("pointerleave", () => rollTL && rollTL.resume());
     }
@@ -3468,11 +3691,11 @@ window.Day = (() => {
       h("h1", { class: "dp-t" }, "宜秀老師的政大十年"),
       h("p", { class: "dp-s" }, "陪老師過一天：從校門口到研究大樓 813"),
       btn,
-      h("div", { class: "dp-opts", html: `${SEG}<button class="day-big" type="button" data-big aria-pressed="false">大字</button>` }),
-      h("p", { class: "dp-n" }, "有音樂。看夠了，點一下空白處就往下走"),
+      h("div", { class: "dp-opts", html: `${SEG}<button class="day-big" type="button" data-big aria-pressed="false">大字</button>${SPD}` }),
+      h("p", { class: "dp-n" }, "有音樂。點空白處，就往下走"),
       h("a", { class: "dp-board", href: "#board" }, "直接看佈告欄"));
     $("day").append(el);
-    syncMode();
+    syncMode(); syncRate();
     BigText.sync();
     setTimeout(() => VR.warm(), 500);
     btn.focus();

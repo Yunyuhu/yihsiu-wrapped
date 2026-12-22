@@ -1325,3 +1325,34 @@ html.big { font-size: 130%; }
 .day.is-night .day-hint { background: rgba(10, 12, 30, .55); }
 html.big .day .tr-scene { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 13rem); padding-top: calc(env(safe-area-inset-top, 0px) + 84px); }
 @media (min-width: 761px) { html.big .day .tr-grid { width: min(900px, 100%, calc((100vh - 400px) * 2)); } }
+
+/* ---------- 播放速度 ---------- */
+.day .day-rate { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 0 15px 0 12px; border-radius: 999px; border: 1.5px solid var(--day-ink); background: rgba(255, 253, 247, .9); color: var(--day-ink); font: 700 .95rem "Noto Sans TC", sans-serif; white-space: nowrap; cursor: pointer; }
+#day .day-rate svg { flex: none; width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.day .day-rate.on { background: var(--day-mustard); }
+.day .day-rate:focus-visible { outline: 3px solid var(--day-clay); outline-offset: 2px; }
+.day.is-night .day-top .day-rate { border-color: rgba(255, 245, 219, .6); background: rgba(10, 12, 30, .55); color: #fff5db; }
+.day.is-night .day-top .day-rate.on { background: #f1ce59; color: #0b1330; }
+.day .day-spd { align-items: center; }
+.day .day-spd .spd-l { padding: 0 6px 0 13px; font: 600 .88rem "Noto Sans TC", sans-serif; color: #34425a; white-space: nowrap; }
+.day .day-spd button { padding: 0 14px; }
+.dp-opts { max-width: 440px; margin-left: auto; margin-right: auto; }
+@media (max-width: 760px) {
+  .day .day-rate { padding: 0 11px; }
+  #day .day-rate svg { display: none; }
+  html.big .day .day-rate { padding: 0 10px; font-size: 16px; }
+  html.big .day .day-spd .spd-l { font-size: 16px; }
+}
+/* 手機：進度線移到最上緣，位子讓給按鈕 */
+@media (max-width: 560px) {
+  .day-top { justify-content: flex-end; }
+  .day-top .day-progress { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; width: auto; height: 3px; margin: 0; border-radius: 0; }
+  .day .day-sound { margin-right: auto; }
+}
+@media (max-width: 380px) {
+  .day-top { gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .day .day-top .day-seg button { padding: 0 7px; }
+  .day .day-top .day-rate, .day .day-top .day-big { padding: 0 8px; }
+}
+/* 手機大字版：稱號卡的那句話換行，不要截斷 */
+@media (max-width: 760px) { html.big .day .tr-toast .tr-q { white-space: normal; overflow: visible; text-overflow: clip; } }
